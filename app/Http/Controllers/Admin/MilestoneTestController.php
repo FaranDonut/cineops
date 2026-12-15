@@ -15,15 +15,9 @@ class MilestoneTestController extends Controller
         $iterations = (int) $request->input('iterations', 150);
         $target = $request->input('target');
 
-        $result = $service->runIndexBenchmark(
-            DB::connection(),
-            (int) $request->user()->tenant_id,
-            is_string($target) ? $target : null,
-            $iterations,
-            true
+        return response()->json(
+            $service->runIndexBenchmark(DB::connection(), is_string($target) ? $target : null, $iterations)
         );
-
-        return response()->json($result);
     }
 
     public function runDeadlock(MilestoneService $service): JsonResponse
@@ -31,12 +25,8 @@ class MilestoneTestController extends Controller
         return response()->json($service->simulateDeadlock());
     }
 
-    public function runEvent(Request $request, MilestoneService $service): JsonResponse
+    public function runEvent(MilestoneService $service): JsonResponse
     {
-        $action = $request->input('action') === 'arsip' ? 'arsip' : 'rekap';
-
-        return response()->json(
-            $service->runEventAction($action, (int) $request->user()->tenant_id)
-        );
+        return response()->json($service->runPendingCleanupEvent());
     }
 }

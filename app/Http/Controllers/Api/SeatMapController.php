@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\JadwalTayang;
 use App\Services\SeatLockService;
+use App\Support\PosSession;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 class SeatMapController extends Controller
 {
@@ -14,39 +14,26 @@ class SeatMapController extends Controller
     {
     }
 
-    public function show(Request $request, JadwalTayang $jadwal): JsonResponse
+    public function show(JadwalTayang $jadwal): JsonResponse
     {
-        $user = $request->user();
-        abort_if((int) $jadwal->tenant_id !== (int) $user->tenant_id, 403, 'Tenant tidak sesuai.');
-
         return response()->json(
-            $this->seatLockService->getSeatMap($jadwal, (int) $user->id)
+            $this->seatLockService->getSeatMap($jadwal, PosSession::actorKey())
         );
     }
 
-    public function lock(Request $request, JadwalTayang $jadwal, int $seatId): JsonResponse
+    public function lock(JadwalTayang $jadwal, string $seatCode): JsonResponse
     {
-        $user = $request->user();
-        abort_if((int) $jadwal->tenant_id !== (int) $user->tenant_id, 403, 'Tenant tidak sesuai.');
-
-        $lock = $this->seatLockService->acquireLock($jadwal, $seatId, $user);
+        $lock = $this->seatLockService->acquireLock($jadwal, $seatCode, PosSession::actorKey());
 
         return response()->json([
-            'message' => 'Kursi dikunci sementara selama 5 menit.',
-            'lock' => [
-                'studio_seat_id' => $lock->studio_seat_id,
-                'expires_at' => $lock->expires_at->toIso8601String(),
-                'seconds_remaining' => max(0, now()->diffInSeconds($lock->expires_at, false)),
-            ],
+            'message' => "Kursi {$lock['seat_code']} dikunci sementara selama 5 menit.",
+            'lock' => $lock,
         ]);
     }
 
-    public function release(Request $request, JadwalTayang $jadwal, int $seatId): JsonResponse
+    public function release(JadwalTayang $jadwal, string $seatCode): JsonResponse
     {
-        $user = $request->user();
-        abort_if((int) $jadwal->tenant_id !== (int) $user->tenant_id, 403, 'Tenant tidak sesuai.');
-
-        $this->seatLockService->releaseLock($jadwal, $seatId, $user);
+        $this->seatLockService->releaseLock($jadwal, $seatCode, PosSession::actorKey(), PosSession::isKasir());
 
         return response()->json([
             'message' => 'Kunci kursi dilepaskan.',

@@ -11,13 +11,14 @@ class DetailPesananMakanan extends Model
     protected $primaryKey = 'id_detail';
     public $timestamps = false;
 
-    protected $fillable = [
-        'id_pesanan',
-        'id_makanan',
-        'jumlah',
-        'harga_satuan',
-        'subtotal',
-    ];
+    protected $fillable = ['id_pesanan', 'id_makanan', 'jumlah'];
+
+    protected function casts(): array
+    {
+        return [
+            'jumlah' => 'integer',
+        ];
+    }
 
     public function pesanan(): BelongsTo
     {
@@ -27,5 +28,10 @@ class DetailPesananMakanan extends Model
     public function makanan(): BelongsTo
     {
         return $this->belongsTo(MakananMinuman::class, 'id_makanan', 'id_makanan');
+    }
+
+    public function getSubtotalAttribute(): int
+    {
+        return (int) $this->jumlah * (int) ($this->makanan?->harga ?? 0);
     }
 }

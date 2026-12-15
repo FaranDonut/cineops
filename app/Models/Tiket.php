@@ -11,16 +11,7 @@ class Tiket extends Model
     protected $primaryKey = 'id_tiket';
     public $timestamps = false;
 
-    protected $fillable = [
-        'tenant_id',
-        'id_pesanan',
-        'id_jadwal',
-        'studio_seat_id',
-        'kursi',
-        'harga_kursi',
-        'ticket_code',
-        'status',
-    ];
+    protected $fillable = ['id_jadwal', 'id_pesanan', 'kursi'];
 
     public function pesanan(): BelongsTo
     {
@@ -32,8 +23,8 @@ class Tiket extends Model
         return $this->belongsTo(JadwalTayang::class, 'id_jadwal', 'id_jadwal');
     }
 
-    public function seat(): BelongsTo
+    public function getTicketCodeAttribute(): string
     {
-        return $this->belongsTo(StudioSeat::class, 'studio_seat_id');
+        return 'TKT-' . str_pad((string) $this->id_tiket, 5, '0', STR_PAD_LEFT) . '-' . strtoupper($this->kursi);
     }
 }

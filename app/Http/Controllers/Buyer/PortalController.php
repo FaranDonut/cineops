@@ -6,81 +6,61 @@ use App\Http\Controllers\Controller;
 use App\Models\JadwalTayang;
 use App\Models\MakananMinuman;
 use App\Models\Movie;
-use App\Models\Pelanggan;
 use App\Models\Pesanan;
 use App\Services\CheckoutService;
+use App\Support\PosSession;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class PortalController extends Controller
 {
-    public function browse(Request $request): View
+    public function browse(): View
     {
-        $user = $request->user();
-        $tenantId = (int) $user->tenant_id;
-
-        $movies = Movie::forTenant($tenantId)
-            ->where('status', 'now_showing')
-            ->with(['jadwalTayang' => function ($q) {
-                $q->where('status', 'scheduled')
-                    ->with(['cinema', 'studioModel'])
-                    ->orderBy('jam_tayang');
-            }])
+        $movies = Movie::with(['jadwalTayang' => fn ($q) => $q->orderBy('jam_tayang')])
             ->orderBy('judul')
             ->get();
 
-        return view('buyer.browse', compact('user', 'movies'));
+        return view('buyer.browse', compact('movies'));
     }
 
-    public function showtime(Request $request, JadwalTayang $jadwal): View
+    public function showtime(JadwalTayang $jadwal): View
     {
-        $user = $request->user();
-        abort_if((int) $jadwal->tenant_id !== (int) $user->tenant_id, 403);
-
-        $jadwal->load(['movie', 'cinema', 'studioModel']);
-        $fnbItems = MakananMinuman::forTenant((int) $user->tenant_id)
-            ->where('is_available', true)
-            ->where('stok', '>', 0)
+        $jadwal->load('movie');
+        $fnbItems = MakananMinuman::where('stok', '>', 0)
             ->orderBy('kategori')
+            ->orderBy('nama')
             ->get();
 
-        return view('buyer.showtime', compact('user', 'jadwal', 'fnbItems'));
+        return view('buyer.showtime', compact('jadwal', 'fnbItems'));
     }
 
     public function checkout(Request $request, CheckoutService $checkoutService): RedirectResponse
     {
         $data = $request->validate([
-            'id_jadwal' => ['required', 'integer'],
-            'seat_ids' => ['required', 'array', 'min:1'],
-            'seat_ids.*' => ['integer'],
+            'id_jadwal' => ['required', 'integer', 'exists:jadwal_tayang,id_jadwal'],
+            'seat_codes' => ['required', 'array', 'min:1'],
+            'seat_codes.*' => ['string', 'max:10'],
             'fnb_items' => ['nullable', 'array'],
             'fnb_items.*.id_makanan' => ['integer'],
             'fnb_items.*.jumlah' => ['integer', 'min:0'],
             'metode_bayar' => ['required', 'in:QRIS,Transfer,Kartu'],
         ]);
 
-        $data['status_bayar'] = 'Lunas';
-        $pesanan = $checkoutService->checkout($data, $request->user());
+        $pesanan = $checkoutService->checkout($data);
 
         return redirect()
             ->route('orders.receipt', $pesanan->id_pesanan)
             ->with('success', "E-Tiket {$pesanan->order_code} berhasil diterbitkan!");
     }
 
-    public function myOrders(Request $request): View
+    public function myOrders(): View
     {
-        $user = $request->user();
-        $pelangganIds = Pelanggan::forTenant((int) $user->tenant_id)
-            ->where('user_id', $user->id)
-            ->pluck('id_pelanggan');
-
-        $orders = Pesanan::forTenant((int) $user->tenant_id)
-            ->whereIn('id_pelanggan', $pelangganIds)
-            ->with(['tiket.jadwal.movie', 'tiket.jadwal.cinema', 'detailMakanan.makanan'])
+        $orders = Pesanan::where('id_pelanggan', PosSession::pelangganId())
+            ->with(['tiket.jadwal.movie', 'detailMakanan.makanan'])
             ->orderByDesc('id_pesanan')
             ->get();
 
-        return view('buyer.orders', compact('user', 'orders'));
+        return view('buyer.orders', compact('orders'));
     }
 }

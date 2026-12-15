@@ -217,11 +217,19 @@ SELECT CONCAT('F&B ', kategori), nama, stok FROM makanan_minuman WHERE stok <= 1
 -- ===== EVENT (hanya memakai tabel ERD) =====
 SET GLOBAL event_scheduler = ON;
 
+DELIMITER $$
 CREATE EVENT evt_batalkan_pesanan_pending
 ON SCHEDULE EVERY 1 HOUR
 DO
+BEGIN
+    DELETE t FROM tiket t JOIN pesanan p ON p.id_pesanan = t.id_pesanan
+    WHERE p.status_bayar = 'Pending' AND p.tanggal_pesan < NOW() - INTERVAL 1 DAY;
+    DELETE d FROM detail_pesanan_makanan d JOIN pesanan p ON p.id_pesanan = d.id_pesanan
+    WHERE p.status_bayar = 'Pending' AND p.tanggal_pesan < NOW() - INTERVAL 1 DAY;
     UPDATE pesanan SET status_bayar = 'Dibatalkan'
     WHERE status_bayar = 'Pending' AND tanggal_pesan < NOW() - INTERVAL 1 DAY;
+END$$
+DELIMITER ;
 
 -- ===== DATA AWAL (lewat SP agar trigger menyesuaikan stok) =====
 INSERT INTO movie (judul, genre) VALUES
@@ -233,9 +241,9 @@ INSERT INTO pelanggan (nama, no_hp, email) VALUES
 ('Andi Pratama', '081345678901', 'andi@example.com');
 
 INSERT INTO jadwal_tayang (id_movie, studio, jam_tayang, harga_tiket, stok_kursi) VALUES
-(1, 'Studio 1', '2026-12-15 13:00:00', 55000, 48),
-(2, 'Studio 2', '2026-12-15 15:00:00', 65000, 60),
-(3, 'Studio 1', '2026-12-15 17:00:00', 45000, 48);
+(1, 'Studio 1', TIMESTAMP(CURDATE() + INTERVAL 1 DAY, '13:00:00'), 55000, 48),
+(2, 'Studio 2', TIMESTAMP(CURDATE() + INTERVAL 1 DAY, '15:00:00'), 65000, 60),
+(3, 'Studio 1', TIMESTAMP(CURDATE() + INTERVAL 1 DAY, '17:00:00'), 45000, 48);
 
 INSERT INTO makanan_minuman (nama, kategori, harga, stok) VALUES
 ('Caramel Popcorn Large', 'Makanan', 45000, 40),
@@ -261,6 +269,7 @@ CREATE USER 'pembeli_bioskop'@'localhost' IDENTIFIED BY 'PembeliPass123!';
 
 GRANT ALL PRIVILEGES ON project_bioskop.* TO 'kasir_bioskop'@'%', 'kasir_bioskop'@'localhost';
 GRANT SELECT ON project_bioskop.* TO 'pembeli_bioskop'@'%', 'pembeli_bioskop'@'localhost';
+GRANT INSERT ON project_bioskop.pelanggan TO 'pembeli_bioskop'@'%', 'pembeli_bioskop'@'localhost';
 GRANT INSERT ON project_bioskop.pesanan TO 'pembeli_bioskop'@'%', 'pembeli_bioskop'@'localhost';
 GRANT INSERT ON project_bioskop.tiket TO 'pembeli_bioskop'@'%', 'pembeli_bioskop'@'localhost';
 GRANT INSERT ON project_bioskop.detail_pesanan_makanan TO 'pembeli_bioskop'@'%', 'pembeli_bioskop'@'localhost';

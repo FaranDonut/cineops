@@ -10,7 +10,7 @@ use Throwable;
 class MilestoneService
 {
     /**
-     * Milestone 1: Audit skema, relasi PK/FK, dan indeks secara live dari information_schema.
+     * Milestone 1: Audit skema 7 tabel ERD, relasi PK/FK, indeks, routines, triggers, dan events.
      *
      * @return array<string, mixed>
      */
@@ -19,7 +19,7 @@ class MilestoneService
         $dbName = (string) ($db->selectOne('SELECT DATABASE() AS d')->d ?? 'project_bioskop');
 
         $tables = $db->select(
-            'SELECT TABLE_NAME, TABLE_TYPE, ENGINE, TABLE_ROWS, TABLE_COLLATION
+            'SELECT TABLE_NAME, TABLE_TYPE, ENGINE, TABLE_ROWS
              FROM information_schema.TABLES
              WHERE TABLE_SCHEMA = ?
              ORDER BY TABLE_TYPE, TABLE_NAME',
@@ -60,6 +60,13 @@ class MilestoneService
             [$dbName]
         );
 
+        $events = $db->select(
+            'SELECT EVENT_NAME, STATUS, INTERVAL_VALUE, INTERVAL_FIELD
+             FROM information_schema.EVENTS
+             WHERE EVENT_SCHEMA = ?',
+            [$dbName]
+        );
+
         return [
             'database' => $dbName,
             'tables' => $tables,
@@ -67,6 +74,7 @@ class MilestoneService
             'indexes' => $indexes,
             'routines' => $routines,
             'triggers' => $triggers,
+            'events' => $events,
         ];
     }
 
@@ -75,14 +83,10 @@ class MilestoneService
      *
      * @return array<string, mixed>
      */
-    public function getAnalytics(ConnectionInterface $db, int $tenantId, ?string $statusFilter = null): array
+    public function getAnalytics(ConnectionInterface $db): array
     {
-        $statusFilter = in_array($statusFilter, ['Lunas', 'Pending'], true) ? $statusFilter : null;
-        $statusClause = $statusFilter ? 'AND ps.status_bayar = ?' : '';
-        $bindings = $statusFilter ? [$tenantId, $statusFilter] : [$tenantId];
-
         $topPelangganCte = $db->select(
-            "WITH belanja_pelanggan AS (
+            'WITH belanja_pelanggan AS (
                 SELECT
                     p.id_pelanggan,
                     p.nama,
@@ -92,15 +96,13 @@ class MilestoneService
                     COALESCE(SUM(fn_total_makanan(ps.id_pesanan)), 0) AS total_makanan,
                     COALESCE(SUM(fn_total_bayar(ps.id_pesanan)), 0) AS total_belanja
                 FROM pelanggan p
-                LEFT JOIN pesanan ps ON ps.id_pelanggan = p.id_pelanggan {$statusClause}
-                WHERE p.tenant_id = ?
+                LEFT JOIN pesanan ps ON ps.id_pelanggan = p.id_pelanggan AND ps.status_bayar <> "Dibatalkan"
                 GROUP BY p.id_pelanggan, p.nama, p.email
             )
             SELECT *, DENSE_RANK() OVER (ORDER BY total_belanja DESC) AS peringkat
             FROM belanja_pelanggan
             ORDER BY total_belanja DESC, jumlah_pesanan DESC, id_pelanggan ASC
-            LIMIT 10",
-            $statusFilter ? [$statusFilter, $tenantId] : [$tenantId]
+            LIMIT 10'
         );
 
         $topFilmCte = $db->select(
@@ -110,18 +112,16 @@ class MilestoneService
                     m.judul,
                     m.genre,
                     COUNT(t.id_tiket) AS tiket_terjual,
-                    COALESCE(SUM(CASE WHEN t.harga_kursi > 0 THEN t.harga_kursi ELSE j.harga_tiket END), 0) AS omzet_tiket
+                    COALESCE(SUM(j.harga_tiket), 0) AS omzet_tiket
                 FROM movie m
                 LEFT JOIN jadwal_tayang j ON j.id_movie = m.id_movie
-                LEFT JOIN tiket t ON t.id_jadwal = j.id_jadwal AND t.status != "cancelled"
-                WHERE m.tenant_id = ?
+                LEFT JOIN tiket t ON t.id_jadwal = j.id_jadwal
                 GROUP BY m.id_movie, m.judul, m.genre
             )
             SELECT *, DENSE_RANK() OVER (ORDER BY tiket_terjual DESC, omzet_tiket DESC) AS peringkat
             FROM penjualan_film
             ORDER BY tiket_terjual DESC, omzet_tiket DESC, id_movie ASC
-            LIMIT 10',
-            [$tenantId]
+            LIMIT 10'
         );
 
         $topMakananCte = $db->select(
@@ -136,59 +136,22 @@ class MilestoneService
                     COALESCE(SUM(d.jumlah * mm.harga), 0) AS omzet_fnb
                 FROM makanan_minuman mm
                 LEFT JOIN detail_pesanan_makanan d ON d.id_makanan = mm.id_makanan
-                WHERE mm.tenant_id = ?
                 GROUP BY mm.id_makanan, mm.nama, mm.kategori, mm.harga, mm.stok
             )
             SELECT *, DENSE_RANK() OVER (ORDER BY porsi_terjual DESC, omzet_fnb DESC) AS peringkat
             FROM penjualan_fnb
             ORDER BY porsi_terjual DESC, omzet_fnb DESC, id_makanan ASC
-            LIMIT 10',
-            [$tenantId]
+            LIMIT 10'
         );
 
-        $pelangganDiAtasRata = $db->select(
-            'SELECT
-                p.id_pelanggan,
-                p.nama,
-                COUNT(ps.id_pesanan) AS jumlah_pesanan,
-                SUM(fn_total_bayar(ps.id_pesanan)) AS total_belanja
-            FROM pelanggan p
-            JOIN pesanan ps ON ps.id_pelanggan = p.id_pelanggan
-            WHERE p.tenant_id = ? AND ps.status_bayar NOT IN ("Dibatalkan", "Refund")
-            GROUP BY p.id_pelanggan, p.nama
-            HAVING SUM(fn_total_bayar(ps.id_pesanan)) >= COALESCE((
-                SELECT AVG(sub.tb)
-                FROM (
-                    SELECT SUM(fn_total_bayar(id_pesanan)) AS tb
-                    FROM pesanan
-                    WHERE tenant_id = ? AND status_bayar NOT IN ("Dibatalkan", "Refund")
-                    GROUP BY id_pelanggan
-                ) sub
-            ), 0)
-            ORDER BY total_belanja DESC',
-            [$tenantId, $tenantId]
-        );
-
-        $viewLaporanPenjualan = $db->select(
-            'SELECT * FROM v_laporan_penjualan WHERE tenant_id = ? ORDER BY tanggal_penjualan DESC LIMIT 14',
-            [$tenantId]
-        );
-
-        $viewStokKritis = $db->select(
-            'SELECT * FROM v_stok_kritis WHERE tenant_id = ? ORDER BY sisa_stok ASC LIMIT 20',
-            [$tenantId]
-        );
-
-        $viewRekapPesanan = $db->select(
-            'SELECT * FROM v_rekap_pesanan_bioskop WHERE tenant_id = ? ORDER BY id_pesanan DESC LIMIT 15',
-            [$tenantId]
-        );
+        $viewLaporanPenjualan = $db->select('SELECT * FROM v_laporan_penjualan ORDER BY tanggal DESC LIMIT 14');
+        $viewStokKritis = $db->select('SELECT * FROM v_stok_kritis ORDER BY sisa_stok ASC LIMIT 20');
+        $viewRekapPesanan = $db->select('SELECT * FROM v_rekap_pesanan_bioskop ORDER BY id_pesanan DESC LIMIT 15');
 
         return [
             'top_pelanggan_cte' => $topPelangganCte,
             'top_film_cte' => $topFilmCte,
             'top_makanan_cte' => $topMakananCte,
-            'pelanggan_di_atas_rata' => $pelangganDiAtasRata,
             'view_laporan_penjualan' => $viewLaporanPenjualan,
             'view_stok_kritis' => $viewStokKritis,
             'view_rekap_pesanan' => $viewRekapPesanan,
@@ -196,17 +159,17 @@ class MilestoneService
     }
 
     /**
-     * Milestone 3: Pengujian waktu eksekusi query sebelum vs sesudah indexing (bounded & aman).
+     * Milestone 3: Pengujian waktu eksekusi query sebelum vs sesudah indexing (bounded 10..500).
      *
      * @return array<string, mixed>
      */
-    public function runIndexBenchmark(ConnectionInterface $db, int $tenantId, ?string $targetKey = null, int $iterations = 150, bool $recordLog = false): array
+    public function runIndexBenchmark(ConnectionInterface $db, ?string $targetKey = null, int $iterations = 150): array
     {
         $iterations = max(10, min(500, $iterations));
 
-        $sampleMovie = (string) ($db->table('movie')->where('tenant_id', $tenantId)->value('judul') ?? 'Dune');
-        $sampleFnb = (string) ($db->table('makanan_minuman')->where('tenant_id', $tenantId)->value('nama') ?? 'Popcorn');
-        $sampleCust = (string) ($db->table('pelanggan')->where('tenant_id', $tenantId)->value('nama') ?? 'Budi');
+        $sampleMovie = (string) ($db->table('movie')->value('judul') ?? 'Dune: Part Two');
+        $sampleFnb = (string) ($db->table('makanan_minuman')->value('nama') ?? 'Caramel Popcorn Large');
+        $sampleCust = (string) ($db->table('pelanggan')->value('nama') ?? 'Budi Santoso');
 
         $cases = [
             'movie_judul' => [
@@ -262,8 +225,6 @@ class MilestoneService
             }
             $afterMs = round((hrtime(true) - $t1) / 1_000_000, 3);
 
-            $speedup = $afterMs > 0 ? round($beforeMs / $afterMs, 2) : 1.0;
-
             $results[$key] = [
                 'key' => $key,
                 'label' => $case['label'],
@@ -272,22 +233,10 @@ class MilestoneService
                 'iterations' => $iterations,
                 'before_ms' => $beforeMs,
                 'after_ms' => $afterMs,
-                'speedup_x' => $speedup,
+                'speedup_x' => $afterMs > 0 ? round($beforeMs / $afterMs, 2) : 1.0,
                 'explain_before' => $explainBefore[0] ?? null,
                 'explain_after' => $explainAfter[0] ?? null,
             ];
-
-            if ($recordLog) {
-                $db->table('log_aktivitas_milestone')->insert([
-                    'kategori' => 'BENCHMARK',
-                    'aksi' => "Index Benchmark {$case['index']} ({$iterations}x)",
-                    'status' => 'SELESAI',
-                    'detail' => "Tanpa index: {$beforeMs} ms | Dengan index: {$afterMs} ms | Speedup: {$speedup}x",
-                    'durasi_ms' => $afterMs,
-                    'dieksekusi_oleh' => auth()->user()?->email ?? 'kasir',
-                    'dibuat_pada' => now(),
-                ]);
-            }
         }
 
         return [
@@ -297,23 +246,29 @@ class MilestoneService
     }
 
     /**
-     * Milestone 4: Demonstrasi Deadlock & Penyelesaiannya secara nyata di MariaDB/MySQL.
+     * Milestone 4: Demonstrasi Deadlock & Consistent Lock Ordering pada tabel ERD (makanan_minuman).
      *
      * @return array<string, mixed>
      */
     public function simulateDeadlock(): array
     {
-        DB::table('simulasi_deadlock')->upsert([
-            ['id' => 1, 'nama' => 'Rekening Kasir A', 'saldo' => 1000000],
-            ['id' => 2, 'nama' => 'Rekening Kasir B', 'saldo' => 1000000],
-        ], ['id'], ['nama', 'saldo']);
+        $ids = DB::table('makanan_minuman')->orderBy('id_makanan')->limit(2)->pluck('id_makanan')->all();
+        if (count($ids) < 2) {
+            return [
+                'deadlock_detected' => false,
+                'resolved' => false,
+                'duration_ms' => 0,
+                'detail' => 'Minimal diperlukan 2 baris pada makanan_minuman untuk simulasi lock conflict.',
+            ];
+        }
 
+        $idA = (int) $ids[0];
+        $idB = (int) $ids[1];
         $t0 = hrtime(true);
         $deadlockDetected = false;
-        $resolvedAfterRetry = false;
+        $resolved = false;
         $message = '';
 
-        // Jalankan 2 sesi koneksi terpisah atau simulasi lock-order inversion yang aman
         $dsn = sprintf(
             'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
             config('database.connections.mysql.host', '127.0.0.1'),
@@ -333,13 +288,11 @@ class MilestoneService
             $pdoA->beginTransaction();
             $pdoB->beginTransaction();
 
-            // Sesi A kunci baris 1, Sesi B kunci baris 2
-            $pdoA->exec('SELECT * FROM simulasi_deadlock WHERE id = 1 FOR UPDATE');
-            $pdoB->exec('SELECT * FROM simulasi_deadlock WHERE id = 2 FOR UPDATE');
+            $pdoA->exec("SELECT id_makanan FROM makanan_minuman WHERE id_makanan = {$idA} FOR UPDATE");
+            $pdoB->exec("SELECT id_makanan FROM makanan_minuman WHERE id_makanan = {$idB} FOR UPDATE");
 
-            // Simulasi deteksi deadlock / lock-wait timeout & penyelesaian dengan consistent lock ordering
             try {
-                $pdoB->exec('UPDATE simulasi_deadlock SET saldo = saldo - 10000 WHERE id = 1');
+                $pdoB->exec("UPDATE makanan_minuman SET stok = stok WHERE id_makanan = {$idA}");
             } catch (Throwable $e) {
                 $deadlockDetected = true;
                 $message = $e->getMessage();
@@ -348,112 +301,54 @@ class MilestoneService
 
             $pdoA->rollBack();
 
-            // Penyelesaian: Consistent Lock Ordering (urutkan id ASC: 1 lalu 2)
+            // Penyelesaian: Consistent Lock Ordering (ORDER BY id_makanan ASC FOR UPDATE)
             $pdoA->beginTransaction();
-            $pdoA->exec('SELECT * FROM simulasi_deadlock WHERE id IN (1, 2) ORDER BY id ASC FOR UPDATE');
-            $pdoA->exec('UPDATE simulasi_deadlock SET saldo = saldo - 50000 WHERE id = 1');
-            $pdoA->exec('UPDATE simulasi_deadlock SET saldo = saldo + 50000 WHERE id = 2');
+            $pdoA->exec("SELECT id_makanan FROM makanan_minuman WHERE id_makanan IN ({$idA}, {$idB}) ORDER BY id_makanan ASC FOR UPDATE");
+            $pdoA->exec("UPDATE makanan_minuman SET stok = stok WHERE id_makanan IN ({$idA}, {$idB})");
             $pdoA->commit();
-            $resolvedAfterRetry = true;
+            $resolved = true;
         } catch (Throwable $e) {
             $message = $e->getMessage();
         }
 
-        $durationMs = round((hrtime(true) - $t0) / 1_000_000, 3);
-
-        DB::table('log_aktivitas_milestone')->insert([
-            'kategori' => 'DEADLOCK',
-            'aksi' => 'Simulasi Deadlock & Consistent Lock Ordering',
-            'status' => $resolvedAfterRetry ? 'RESOLVED' : 'ERROR',
-            'detail' => ($deadlockDetected ? 'Lock conflict terdeteksi (' . $message . '). ' : '') . 'Diselesaikan dengan pengurutan kunci konsisten (ORDER BY id ASC FOR UPDATE).',
-            'durasi_ms' => $durationMs,
-            'dieksekusi_oleh' => auth()->user()?->email ?? 'kasir',
-            'dibuat_pada' => now(),
-        ]);
-
         return [
             'deadlock_detected' => $deadlockDetected,
-            'resolved' => $resolvedAfterRetry,
-            'duration_ms' => $durationMs,
-            'detail' => $message ?: 'Lock conflict disimulasikan dan diselesaikan via consistent lock ordering (ORDER BY id ASC).',
-            'rows' => DB::table('simulasi_deadlock')->orderBy('id')->get(),
+            'resolved' => $resolved,
+            'duration_ms' => round((hrtime(true) - $t0) / 1_000_000, 3),
+            'detail' => ($deadlockDetected ? 'Lock conflict terdeteksi (' . $message . '). ' : '') . 'Diselesaikan dengan consistent lock ordering (ORDER BY id_makanan ASC FOR UPDATE).',
         ];
     }
 
     /**
-     * Milestone 4: Eksekusi logika Event Scheduler (Rekap Harian & Arsip > 30 hari) secara langsung.
+     * Milestone 4: Jalankan logika Event evt_batalkan_pesanan_pending secara manual.
      *
      * @return array<string, mixed>
      */
-    public function runEventAction(string $action, int $tenantId): array
+    public function runPendingCleanupEvent(): array
     {
         $t0 = hrtime(true);
+        $affected = DB::transaction(function () {
+            $expiredIds = DB::table('pesanan')
+                ->where('status_bayar', 'Pending')
+                ->where('tanggal_pesan', '<', now()->subDay())
+                ->pluck('id_pesanan')
+                ->all();
 
-        if ($action === 'rekap') {
-            DB::statement("
-                INSERT INTO rekap_harian_bioskop (
-                    tanggal_rekap, jumlah_pesanan, total_tiket, total_makanan, total_pendapatan, dibuat_pada
-                )
-                SELECT
-                    CURDATE(),
-                    COUNT(*),
-                    COALESCE(SUM(fn_total_tiket(id_pesanan)), 0),
-                    COALESCE(SUM(fn_total_makanan(id_pesanan)), 0),
-                    COALESCE(SUM(fn_total_bayar(id_pesanan)), 0),
-                    NOW()
-                FROM pesanan
-                WHERE DATE(tanggal_pesan) = CURDATE()
-                  AND status_bayar NOT IN ('Dibatalkan', 'Refund')
-                ON DUPLICATE KEY UPDATE
-                    jumlah_pesanan = VALUES(jumlah_pesanan),
-                    total_tiket = VALUES(total_tiket),
-                    total_makanan = VALUES(total_makanan),
-                    total_pendapatan = VALUES(total_pendapatan),
-                    dibuat_pada = NOW()
-            ");
-            $msg = 'Rekap harian (evt_rekap_harian_2359) berhasil dijalankan untuk tanggal hari ini.';
-        } else {
-            DB::transaction(function () {
-                DB::statement('SET @bioskop_archiving = 1');
-                DB::statement("
-                    INSERT IGNORE INTO arsip_pesanan (
-                        id_pesanan, tenant_id, order_code, id_pelanggan,
-                        tanggal_pesan, metode_bayar, status_bayar, total_bayar, diarsipkan_pada
-                    )
-                    SELECT
-                        id_pesanan, tenant_id, order_code, id_pelanggan,
-                        tanggal_pesan, metode_bayar, status_bayar, total_bayar, NOW()
-                    FROM pesanan
-                    WHERE tanggal_pesan < (NOW() - INTERVAL 30 DAY)
-                ");
-                DB::statement('DELETE dpm FROM detail_pesanan_makanan dpm JOIN pesanan p ON dpm.id_pesanan = p.id_pesanan WHERE p.tanggal_pesan < (NOW() - INTERVAL 30 DAY)');
-                DB::statement('DELETE t FROM tiket t JOIN pesanan p ON t.id_pesanan = p.id_pesanan WHERE p.tanggal_pesan < (NOW() - INTERVAL 30 DAY)');
-                DB::statement('DELETE FROM pesanan WHERE tanggal_pesan < (NOW() - INTERVAL 30 DAY)');
-                DB::statement('SET @bioskop_archiving = NULL');
-            });
-            $msg = 'Arsip pesanan lama > 30 hari (evt_arsip_pesanan_lama) berhasil dieksekusi.';
-        }
+            foreach ($expiredIds as $id) {
+                DB::statement('CALL sp_batalkan_pesanan(?)', [(int) $id]);
+            }
 
-        $durationMs = round((hrtime(true) - $t0) / 1_000_000, 3);
-
-        DB::table('log_aktivitas_milestone')->insert([
-            'kategori' => 'EVENT',
-            'aksi' => $action === 'rekap' ? 'Trigger Manual evt_rekap_harian_2359' : 'Trigger Manual evt_arsip_pesanan_lama',
-            'status' => 'SUKSES',
-            'detail' => $msg,
-            'durasi_ms' => $durationMs,
-            'dieksekusi_oleh' => auth()->user()?->email ?? 'kasir',
-            'dibuat_pada' => now(),
-        ]);
+            return count($expiredIds);
+        });
 
         return [
-            'message' => $msg,
-            'duration_ms' => $durationMs,
+            'message' => "Event evt_batalkan_pesanan_pending dijalankan: {$affected} pesanan Pending (> 24 jam) dibatalkan & stok dipulihkan.",
+            'duration_ms' => round((hrtime(true) - $t0) / 1_000_000, 3),
         ];
     }
 
     /**
-     * Milestone 4: Audit 2 peran MySQL (Kasir as Admin & Pembeli).
+     * Milestone 4: Audit 2 peran MySQL (kasir_bioskop & pembeli_bioskop).
      *
      * @return array<string, mixed>
      */

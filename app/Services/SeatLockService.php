@@ -3,82 +3,111 @@
 namespace App\Services;
 
 use App\Models\JadwalTayang;
-use App\Models\SeatLock;
-use App\Models\StudioSeat;
 use App\Models\Tiket;
-use App\Models\User;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 
 class SeatLockService
 {
-    public const DEFAULT_TTL_MINUTES = 5;
+    public const DEFAULT_TTL_SECONDS = 300; // 5 menit
 
-    public function purgeExpiredLocks(): int
+    private function cacheKey(int $jadwalId): string
     {
-        return SeatLock::where('expires_at', '<=', now())->delete();
+        return "cineops:seat_locks:jadwal:{$jadwalId}";
+    }
+
+    /**
+     * @return array<string, array{actor: string, expires_at: int}>
+     */
+    private function getActiveLocks(int $jadwalId): array
+    {
+        $raw = Cache::get($this->cacheKey($jadwalId), []);
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $now = now()->timestamp;
+        $active = [];
+        foreach ($raw as $seatCode => $meta) {
+            if (is_array($meta) && isset($meta['expires_at']) && (int) $meta['expires_at'] > $now) {
+                $active[strtoupper((string) $seatCode)] = [
+                    'actor' => (string) ($meta['actor'] ?? ''),
+                    'expires_at' => (int) $meta['expires_at'],
+                ];
+            }
+        }
+
+        if (count($active) !== count($raw)) {
+            Cache::put($this->cacheKey($jadwalId), $active, self::DEFAULT_TTL_SECONDS * 2);
+        }
+
+        return $active;
+    }
+
+    /**
+     * @return array{rows: int, cols: int, codes: list<string>}
+     */
+    public function computeGridDimensions(JadwalTayang $jadwal): array
+    {
+        $soldCount = Tiket::where('id_jadwal', $jadwal->id_jadwal)->count();
+        $totalSeats = max(16, min(120, (int) $jadwal->stok_kursi + $soldCount));
+
+        $cols = $totalSeats >= 60 ? 10 : 8;
+        $rows = (int) ceil($totalSeats / $cols);
+
+        $codes = [];
+        $count = 0;
+        for ($r = 0; $r < $rows; $r++) {
+            $rowLabel = chr(65 + $r);
+            for ($c = 1; $c <= $cols; $c++) {
+                if ($count >= $totalSeats) {
+                    break;
+                }
+                $codes[] = "{$rowLabel}{$c}";
+                $count++;
+            }
+        }
+
+        return ['rows' => $rows, 'cols' => $cols, 'codes' => $codes];
     }
 
     /**
      * @return array<string, mixed>
      */
-    public function getSeatMap(JadwalTayang $jadwal, int $viewerUserId): array
+    public function getSeatMap(JadwalTayang $jadwal, string $viewerActor): array
     {
-        $this->purgeExpiredLocks();
+        $jadwal->loadMissing('movie');
+        $grid = $this->computeGridDimensions($jadwal);
 
-        $jadwal->loadMissing(['movie', 'studioModel.seats.tier', 'cinema']);
-        $studio = $jadwal->studioModel;
-
-        $soldSeatIds = Tiket::query()
-            ->where('id_jadwal', $jadwal->id_jadwal)
-            ->where('status', '!=', 'cancelled')
-            ->pluck('studio_seat_id')
-            ->filter()
-            ->flip();
-
-        $soldCodes = Tiket::query()
-            ->where('id_jadwal', $jadwal->id_jadwal)
-            ->where('status', '!=', 'cancelled')
+        $soldCodes = Tiket::where('id_jadwal', $jadwal->id_jadwal)
             ->pluck('kursi')
+            ->map(fn ($c) => strtoupper((string) $c))
             ->flip();
 
-        $locks = SeatLock::query()
-            ->where('id_jadwal', $jadwal->id_jadwal)
-            ->where('expires_at', '>', now())
-            ->get()
-            ->keyBy('studio_seat_id');
+        $locks = $this->getActiveLocks($jadwal->id_jadwal);
+        $now = now()->timestamp;
 
         $seats = [];
-        foreach ($studio->seats as $seat) {
-            $lock = $locks->get($seat->id);
-            $isSold = $soldSeatIds->has($seat->id) || $soldCodes->has($seat->seat_code);
+        foreach ($grid['codes'] as $code) {
+            $rowLabel = substr($code, 0, 1);
+            $colNumber = (int) substr($code, 1);
+            $lock = $locks[$code] ?? null;
 
-            if ($seat->is_aisle) {
-                $status = 'aisle';
-            } elseif (! $seat->is_active) {
-                $status = 'disabled';
-            } elseif ($isSold) {
+            if ($soldCodes->has($code)) {
                 $status = 'sold';
             } elseif ($lock) {
-                $status = ((int) $lock->locked_by_user_id === $viewerUserId) ? 'locked_by_me' : 'locked_by_other';
+                $status = ($lock['actor'] === $viewerActor) ? 'locked_by_me' : 'locked_by_other';
             } else {
                 $status = 'available';
             }
 
-            $tierModifier = (int) ($seat->tier?->price_modifier ?? 0);
-
             $seats[] = [
-                'id' => $seat->id,
-                'row_label' => $seat->row_label,
-                'col_number' => $seat->col_number,
-                'seat_code' => $seat->seat_code,
-                'tier_name' => $seat->tier?->name ?? 'Regular',
-                'tier_color' => $seat->tier?->color_hex ?? '#1E40AF',
-                'price' => max(0, (int) $jadwal->harga_tiket + $tierModifier),
+                'seat_code' => $code,
+                'row_label' => $rowLabel,
+                'col_number' => $colNumber,
+                'price' => (int) $jadwal->harga_tiket,
                 'status' => $status,
-                'expires_at' => $lock?->expires_at?->toIso8601String(),
-                'seconds_remaining' => $lock ? max(0, now()->diffInSeconds($lock->expires_at, false)) : 0,
+                'seconds_remaining' => $lock ? max(0, $lock['expires_at'] - $now) : 0,
             ];
         }
 
@@ -86,10 +115,9 @@ class SeatLockService
             'jadwal' => [
                 'id_jadwal' => $jadwal->id_jadwal,
                 'judul' => $jadwal->movie?->judul,
-                'studio' => $studio->name,
-                'cinema' => $jadwal->cinema?->name,
-                'rows_count' => $studio->rows_count,
-                'cols_count' => $studio->cols_count,
+                'studio' => $jadwal->studio,
+                'rows_count' => $grid['rows'],
+                'cols_count' => $grid['cols'],
                 'jam_tayang' => $jadwal->jam_tayang->format('d M Y, H:i'),
                 'harga_tiket' => (int) $jadwal->harga_tiket,
                 'stok_kursi' => (int) $jadwal->stok_kursi,
@@ -98,77 +126,80 @@ class SeatLockService
         ];
     }
 
-    public function acquireLock(JadwalTayang $jadwal, int $studioSeatId, User $user, int $ttlMinutes = self::DEFAULT_TTL_MINUTES): SeatLock
+    /**
+     * @return array{seat_code: string, expires_at: int, seconds_remaining: int}
+     */
+    public function acquireLock(JadwalTayang $jadwal, string $seatCode, string $actor, int $ttlSeconds = self::DEFAULT_TTL_SECONDS): array
     {
-        return DB::transaction(function () use ($jadwal, $studioSeatId, $user, $ttlMinutes) {
-            $this->purgeExpiredLocks();
+        $code = strtoupper(trim($seatCode));
+        $grid = $this->computeGridDimensions($jadwal);
+        if (! in_array($code, $grid['codes'], true)) {
+            throw ValidationException::withMessages(['seat' => "Kursi {$code} tidak valid untuk jadwal ini."]);
+        }
 
-            $seat = StudioSeat::where('id', $studioSeatId)
-                ->where('studio_id', $jadwal->studio_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if ($seat->is_aisle || ! $seat->is_active) {
-                throw ValidationException::withMessages([
-                    'seat' => "Kursi {$seat->seat_code} tidak tersedia untuk dipesan.",
-                ]);
-            }
-
+        return Cache::lock("cineops:mutex:jadwal:{$jadwal->id_jadwal}", 5)->block(3, function () use ($jadwal, $code, $actor, $ttlSeconds) {
             $isSold = Tiket::where('id_jadwal', $jadwal->id_jadwal)
-                ->where('status', '!=', 'cancelled')
-                ->where(function ($q) use ($seat) {
-                    $q->where('studio_seat_id', $seat->id)
-                        ->orWhere('kursi', $seat->seat_code);
-                })
-                ->lockForUpdate()
+                ->where('kursi', $code)
                 ->exists();
 
             if ($isSold) {
-                throw ValidationException::withMessages([
-                    'seat' => "Kursi {$seat->seat_code} sudah terjual.",
-                ]);
+                throw ValidationException::withMessages(['seat' => "Kursi {$code} sudah terjual."]);
             }
 
-            $existing = SeatLock::where('id_jadwal', $jadwal->id_jadwal)
-                ->where('studio_seat_id', $seat->id)
-                ->lockForUpdate()
-                ->first();
-
-            if ($existing && (int) $existing->locked_by_user_id !== (int) $user->id && $existing->expires_at->isFuture()) {
-                throw ValidationException::withMessages([
-                    'seat' => "Kursi {$seat->seat_code} sedang dikunci oleh pengguna lain.",
-                ]);
+            $locks = $this->getActiveLocks($jadwal->id_jadwal);
+            if (isset($locks[$code]) && $locks[$code]['actor'] !== $actor) {
+                throw ValidationException::withMessages(['seat' => "Kursi {$code} sedang dikunci pengguna lain."]);
             }
 
-            if ($existing) {
-                $existing->update([
-                    'locked_by_user_id' => $user->id,
-                    'expires_at' => now()->addMinutes($ttlMinutes),
-                ]);
+            $expiresAt = now()->timestamp + $ttlSeconds;
+            $locks[$code] = ['actor' => $actor, 'expires_at' => $expiresAt];
+            Cache::put($this->cacheKey($jadwal->id_jadwal), $locks, self::DEFAULT_TTL_SECONDS * 2);
 
-                return $existing->fresh();
-            }
-
-            return SeatLock::create([
-                'tenant_id' => $jadwal->tenant_id,
-                'id_jadwal' => $jadwal->id_jadwal,
-                'studio_seat_id' => $seat->id,
-                'locked_by_user_id' => $user->id,
-                'lock_token' => Str::random(32),
-                'expires_at' => now()->addMinutes($ttlMinutes),
-            ]);
+            return [
+                'seat_code' => $code,
+                'expires_at' => $expiresAt,
+                'seconds_remaining' => $ttlSeconds,
+            ];
         });
     }
 
-    public function releaseLock(JadwalTayang $jadwal, int $studioSeatId, User $user): void
+    public function releaseLock(JadwalTayang $jadwal, string $seatCode, string $actor, bool $force = false): void
     {
-        $query = SeatLock::where('id_jadwal', $jadwal->id_jadwal)
-            ->where('studio_seat_id', $studioSeatId);
+        $code = strtoupper(trim($seatCode));
+        Cache::lock("cineops:mutex:jadwal:{$jadwal->id_jadwal}", 5)->block(3, function () use ($jadwal, $code, $actor, $force) {
+            $locks = $this->getActiveLocks($jadwal->id_jadwal);
+            if (isset($locks[$code]) && ($force || $locks[$code]['actor'] === $actor)) {
+                unset($locks[$code]);
+                Cache::put($this->cacheKey($jadwal->id_jadwal), $locks, self::DEFAULT_TTL_SECONDS * 2);
+            }
+        });
+    }
 
-        if (! $user->isKasir()) {
-            $query->where('locked_by_user_id', $user->id);
+    /**
+     * @param  list<string>  $seatCodes
+     */
+    public function assertNotLockedByOther(int $jadwalId, array $seatCodes, string $actor): void
+    {
+        $locks = $this->getActiveLocks($jadwalId);
+        foreach ($seatCodes as $raw) {
+            $code = strtoupper(trim($raw));
+            if (isset($locks[$code]) && $locks[$code]['actor'] !== $actor) {
+                throw ValidationException::withMessages([
+                    'seat_codes' => "Kursi {$code} sedang dikunci oleh pengguna lain.",
+                ]);
+            }
         }
+    }
 
-        $query->delete();
+    /**
+     * @param  list<string>  $seatCodes
+     */
+    public function releaseMany(int $jadwalId, array $seatCodes): void
+    {
+        $locks = $this->getActiveLocks($jadwalId);
+        foreach ($seatCodes as $raw) {
+            unset($locks[strtoupper(trim($raw))]);
+        }
+        Cache::put($this->cacheKey($jadwalId), $locks, self::DEFAULT_TTL_SECONDS * 2);
     }
 }
