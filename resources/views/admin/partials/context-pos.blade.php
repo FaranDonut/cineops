@@ -1,84 +1,85 @@
 <div class="space-y-6">
-    <div class="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-950">
-        <strong>Alur Terhubung DB Automation:</strong> Checkout POS mengeksekusi Stored Procedure
-        (<code class="font-code">sp_buat_pesanan</code>, <code class="font-code">sp_pesan_tiket</code>, <code class="font-code">sp_tambah_makanan</code>, <code class="font-code">sp_batalkan_pesanan</code>),
-        Function (<code class="font-code">fn_total_*</code>), serta Trigger <code class="font-code">BEFORE/AFTER</code> secara atomik pada 7 tabel ERD.
-    </div>
-
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {{-- Left Pane: Showtime + Interactive Seat Map + F&B --}}
+        {{-- Left Pane: Auditorium Seat Map + F&B --}}
         <div class="space-y-6 lg:col-span-8">
-            <div class="rounded-2xl border border-slate-200 bg-white p-5">
-                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            {{-- Auditorium Stage Card --}}
+            <div class="rounded-2xl border border-[#262F45] bg-[#131722] p-5 sm:p-6">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
                     <div>
-                        <h2 class="font-code text-base font-bold text-slate-900">Pilih Jadwal &amp; Denah Kursi Interaktif</h2>
-                        <p class="text-xs text-slate-600">Klik kursi untuk mengunci sementara (TTL 5 menit) sebelum checkout</p>
+                        <h2 class="text-base font-bold text-white">Auditorium &amp; Pemilihan Kursi</h2>
+                        <p class="text-xs text-slate-400">Klik kursi untuk mengunci sementara 5 menit sebelum checkout SP/Trigger</p>
                     </div>
                     <select id="pos-showtime-select" aria-label="Pilih jadwal tayang"
-                            class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 focus:border-blue-700">
+                            class="cine-input px-3.5 py-2 text-sm font-medium max-w-full">
                         <option value="">-- Hanya F&amp;B (Tanpa Tiket) --</option>
                         @foreach($showtimes as $st)
                             <option value="{{ $st->id_jadwal }}" {{ $loop->first ? 'selected' : '' }}>
-                                {{ $st->movie?->judul }} | {{ $st->studio }} ({{ $st->jam_tayang->format('d/m H:i') }}) · Sisa {{ $st->stok_kursi }} kursi
+                                {{ $st->movie?->judul }} | {{ $st->studio }} ({{ $st->jam_tayang->format('d/m H:i') }}) · Sisa {{ $st->stok_kursi }}
                             </option>
                         @endforeach
                     </select>
                 </div>
 
-                {{-- Legenda Kursi (Non-Warna + Warna) --}}
-                <div class="mb-4 flex flex-wrap items-center gap-4 text-xs text-slate-700">
-                    <span class="inline-flex items-center gap-1.5"><span class="h-3.5 w-3.5 rounded border border-blue-700 bg-white"></span> Tersedia</span>
-                    <span class="inline-flex items-center gap-1.5"><span class="h-3.5 w-3.5 rounded bg-amber-700 ring-2 ring-amber-300"></span> Dipilih Saya</span>
-                    <span class="inline-flex items-center gap-1.5"><span class="h-3.5 w-3.5 rounded bg-purple-700"></span> Dikunci Pengguna Lain</span>
-                    <span class="inline-flex items-center gap-1.5"><span class="h-3.5 w-3.5 rounded bg-slate-300 border border-slate-400"></span> Terjual (dicoret)</span>
-                </div>
+                {{-- Recessed Dark Auditorium Stage --}}
+                <div class="rounded-2xl border border-[#1E2638] bg-[#0B0D14] px-4 py-6 sm:px-6">
+                    {{-- Curved Luminous Cinema Screen --}}
+                    <div class="mx-auto max-w-md mb-7 text-center">
+                        <div class="cinema-screen w-full"></div>
+                        <p class="font-code mt-2.5 text-[10px] font-semibold tracking-[0.28em] text-slate-400 uppercase">Layar Auditorium</p>
+                    </div>
 
-                <div class="mb-5 rounded-lg bg-slate-800 py-1.5 text-center font-code text-[11px] font-semibold tracking-widest text-slate-100 uppercase">
-                    LAYAR AUDITORIUM
-                </div>
+                    <div id="pos-seat-grid" class="overflow-x-auto pb-2">
+                        <p class="py-8 text-center text-sm text-slate-400">Memuat denah kursi auditorium...</p>
+                    </div>
 
-                <div id="pos-seat-grid" class="overflow-x-auto pb-2">
-                    <p class="py-8 text-center text-sm text-slate-600">Memuat denah kursi...</p>
+                    {{-- Legenda Kursi --}}
+                    <div class="mt-6 flex flex-wrap items-center justify-center gap-5 border-t border-[#1D2436] pt-4 text-xs text-slate-300">
+                        <span class="inline-flex items-center gap-2"><span class="h-3.5 w-3.5 rounded-t-md border border-[#3B4B70] bg-[#151C2E]"></span> Tersedia</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-3.5 w-3.5 rounded-t-md bg-[#E5A93C] ring-2 ring-[#E5A93C]/40"></span> Dipilih Saya</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-3.5 w-3.5 rounded-t-md bg-violet-600"></span> Dikunci Lain</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-3.5 w-3.5 rounded-t-md bg-[#1F2536] border border-[#2D354B] opacity-60"></span> Terjual</span>
+                    </div>
                 </div>
             </div>
 
-            {{-- Grid F&B --}}
-            <div class="rounded-2xl border border-slate-200 bg-white p-5">
+            {{-- Concession F&B Counter --}}
+            <div class="rounded-2xl border border-[#262F45] bg-[#131722] p-5 sm:p-6">
                 <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <h2 class="font-code text-base font-bold text-slate-900">Menu Makanan &amp; Minuman (F&amp;B)</h2>
-                        <p class="text-xs text-slate-600">Stok tervalidasi real-time oleh Trigger DB</p>
+                        <h2 class="text-base font-bold text-white">Concession F&amp;B</h2>
+                        <p class="text-xs text-slate-400">Stok tervalidasi otomatis oleh Trigger DB</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5" id="pos-fnb-filters">
                         @foreach(['Semua', 'Makanan', 'Minuman', 'Snack', 'Combo'] as $kat)
                             <button type="button" data-fnb-cat="{{ $kat }}"
-                                    class="fnb-cat-btn rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer {{ $kat === 'Semua' ? 'bg-blue-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200' }}">
+                                    class="fnb-cat-btn rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer {{ $kat === 'Semua' ? 'bg-[#E5A93C] text-[#0B0D14]' : 'bg-[#1A2030] text-slate-300 hover:bg-[#232B40]' }}">
                                 {{ $kat }}
                             </button>
                         @endforeach
                     </div>
                 </div>
+
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3" id="pos-fnb-grid">
                     @foreach($fnbItems as $item)
-                        <div data-item-cat="{{ $item->kategori }}" class="pos-fnb-card flex flex-col justify-between rounded-xl border border-slate-200 p-3.5 hover:border-blue-300 transition">
+                        <div data-item-cat="{{ $item->kategori }}" class="pos-fnb-card flex flex-col justify-between rounded-xl border border-[#252E44] bg-[#171C2B] p-4 hover:border-[#E5A93C]/50 transition">
                             <div>
-                                <div class="flex items-start justify-between gap-2">
-                                    <span class="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">{{ $item->kategori }}</span>
-                                    <span class="font-code text-xs {{ $item->stok <= 10 ? 'text-red-700 font-bold' : 'text-slate-600' }}">
-                                        Stok: {{ $item->stok }}
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="rounded bg-[#222B42] px-2 py-0.5 text-[11px] font-semibold text-slate-300">{{ $item->kategori }}</span>
+                                    <span class="font-code text-xs {{ $item->stok <= 10 ? 'text-red-400 font-bold' : 'text-slate-400' }}">
+                                        Stok {{ $item->stok }}
                                     </span>
                                 </div>
-                                <p class="mt-2 text-sm font-semibold text-slate-900">{{ $item->nama }}</p>
-                                <p class="font-code mt-1 text-sm font-bold text-blue-800">Rp {{ number_format($item->harga, 0, ',', '.') }}</p>
+                                <p class="mt-2.5 text-sm font-bold text-white">{{ $item->nama }}</p>
+                                <p class="font-code mt-1 text-sm font-bold text-[#E5A93C]">Rp {{ number_format($item->harga, 0, ',', '.') }}</p>
                             </div>
-                            <div class="mt-3 flex items-center justify-between gap-2">
+                            <div class="mt-4 flex items-center justify-between gap-2">
                                 <button type="button" aria-label="Kurangi {{ $item->nama }}"
                                         onclick="posUpdateFnb({{ $item->id_makanan }}, '{{ addslashes($item->nama) }}', {{ $item->harga }}, {{ $item->stok }}, -1)"
-                                        class="h-9 w-9 rounded-lg border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-100 cursor-pointer">-</button>
-                                <span id="fnb-qty-{{ $item->id_makanan }}" class="font-code text-sm font-bold text-slate-900">0</span>
+                                        class="h-9 w-9 rounded-lg border border-[#303C58] bg-[#101420] text-sm font-bold text-slate-200 hover:border-slate-400 cursor-pointer">-</button>
+                                <span id="fnb-qty-{{ $item->id_makanan }}" class="font-code text-sm font-bold text-white">0</span>
                                 <button type="button" aria-label="Tambah {{ $item->nama }}"
                                         onclick="posUpdateFnb({{ $item->id_makanan }}, '{{ addslashes($item->nama) }}', {{ $item->harga }}, {{ $item->stok }}, 1)"
-                                        class="h-9 w-9 rounded-lg bg-blue-800 text-sm font-bold text-white hover:bg-blue-900 cursor-pointer">+</button>
+                                        class="h-9 w-9 rounded-lg bg-[#E5A93C] text-sm font-extrabold text-[#0B0D14] hover:bg-[#F0BC56] cursor-pointer">+</button>
                             </div>
                         </div>
                     @endforeach
@@ -86,50 +87,54 @@
             </div>
         </div>
 
-        {{-- Right Pane: POS Cart & Checkout --}}
+        {{-- Right Pane: Perforated Ticket-Stub POS Cart --}}
         <div class="lg:col-span-4">
             <form method="POST" action="{{ route('admin.pos.checkout') }}" id="pos-checkout-form"
-                  class="sticky top-20 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+                  class="sticky top-20 overflow-hidden rounded-2xl border border-[#2C3752] bg-[#131722] p-5 space-y-4">
                 @csrf
                 <input type="hidden" name="id_jadwal" id="form-id-jadwal">
                 <div id="form-hidden-inputs"></div>
 
-                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <h2 class="font-code text-base font-bold text-slate-900">Keranjang POS Kasir</h2>
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="font-code text-[11px] font-semibold tracking-wider text-[#E5A93C] uppercase">Box Office Ticket</p>
+                        <h2 class="text-base font-bold text-white">Keranjang POS Kasir</h2>
+                    </div>
+                    <span class="font-code rounded-md bg-[#1C2336] px-2 py-1 text-[11px] text-slate-300 border border-[#2C3752]">SP + Trigger</span>
                 </div>
 
                 <div>
-                    <label for="pos-pelanggan" class="block text-xs font-semibold uppercase tracking-wide text-slate-700">Pelanggan</label>
-                    <select id="pos-pelanggan" name="id_pelanggan" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    <label for="pos-pelanggan" class="block text-xs font-semibold text-slate-300">Pelanggan</label>
+                    <select id="pos-pelanggan" name="id_pelanggan" class="cine-input mt-1 w-full px-3 py-2 text-sm">
                         <option value="">-- Walk-In Customer --</option>
                         @foreach($pelangganList as $pl)
                             <option value="{{ $pl->id_pelanggan }}">{{ $pl->nama }} ({{ $pl->no_hp }})</option>
                         @endforeach
                     </select>
                     <input type="text" name="customer_name" placeholder="Nama Walk-In (opsional)"
-                           class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs">
+                           class="cine-input mt-2 w-full px-3 py-1.5 text-xs">
                 </div>
 
-                <div class="space-y-2 rounded-xl bg-slate-50 p-3 text-xs">
+                <div class="ticket-divider pt-4 space-y-2 text-xs">
                     <div class="flex justify-between">
-                        <span class="text-slate-600">Kursi Dipilih:</span>
-                        <span id="cart-seats-label" class="font-code font-bold text-slate-900">-</span>
+                        <span class="text-slate-400">Kursi Dipilih</span>
+                        <span id="cart-seats-label" class="font-code font-bold text-[#F0BC56]">-</span>
                     </div>
                     <div class="flex justify-between">
-                        <span class="text-slate-600">Subtotal Tiket:</span>
-                        <span id="cart-tickets-subtotal" class="font-code font-semibold">Rp 0</span>
+                        <span class="text-slate-400">Subtotal Tiket</span>
+                        <span id="cart-tickets-subtotal" class="font-code font-semibold text-slate-200">Rp 0</span>
                     </div>
-                    <div id="cart-fnb-list" class="space-y-1 border-t border-slate-200 pt-2 text-slate-700"></div>
-                    <div class="flex justify-between border-t border-slate-200 pt-2">
-                        <span class="text-slate-600">Subtotal F&amp;B:</span>
-                        <span id="cart-fnb-subtotal" class="font-code font-semibold">Rp 0</span>
+                    <div id="cart-fnb-list" class="space-y-1 pt-1 text-slate-300"></div>
+                    <div class="flex justify-between border-t border-[#232C42] pt-2">
+                        <span class="text-slate-400">Subtotal F&amp;B</span>
+                        <span id="cart-fnb-subtotal" class="font-code font-semibold text-slate-200">Rp 0</span>
                     </div>
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label for="pos-metode" class="block text-xs font-semibold text-slate-700">Metode Bayar</label>
-                        <select name="metode_bayar" id="pos-metode" class="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                        <label for="pos-metode" class="block text-xs font-semibold text-slate-300">Metode Bayar</label>
+                        <select name="metode_bayar" id="pos-metode" class="cine-input mt-1 w-full px-2.5 py-2 text-sm">
                             <option value="Tunai">Tunai</option>
                             <option value="QRIS">QRIS</option>
                             <option value="Transfer">Transfer</option>
@@ -137,37 +142,37 @@
                         </select>
                     </div>
                     <div>
-                        <label for="pos-status" class="block text-xs font-semibold text-slate-700">Status</label>
-                        <select id="pos-status" name="status_bayar" class="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
-                            <option value="Lunas">Lunas (Langsung)</option>
+                        <label for="pos-status" class="block text-xs font-semibold text-slate-300">Status</label>
+                        <select id="pos-status" name="status_bayar" class="cine-input mt-1 w-full px-2.5 py-2 text-sm">
+                            <option value="Lunas">Lunas</option>
                             <option value="Pending">Pending</option>
                         </select>
                     </div>
                 </div>
 
                 <div>
-                    <label for="pos-uang-dibayar" class="block text-xs font-semibold text-slate-700">Uang Dibayar (Tunai)</label>
+                    <label for="pos-uang-dibayar" class="block text-xs font-semibold text-slate-300">Uang Dibayar (Tunai)</label>
                     <input type="number" name="uang_dibayar" id="pos-uang-dibayar" value="0" min="0"
-                           class="font-code mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                    <div class="mt-1.5 flex flex-wrap gap-1.5">
-                        <button type="button" onclick="posQuickCash('exact')" class="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer">Uang Pas</button>
-                        <button type="button" onclick="posQuickCash(50000)" class="font-code rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer">50rb</button>
-                        <button type="button" onclick="posQuickCash(100000)" class="font-code rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer">100rb</button>
-                        <button type="button" onclick="posQuickCash(200000)" class="font-code rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer">200rb</button>
+                           class="cine-input font-code mt-1 w-full px-3 py-2 text-sm">
+                    <div class="mt-2 flex flex-wrap gap-1.5">
+                        <button type="button" onclick="posQuickCash('exact')" class="rounded-md border border-[#303C58] bg-[#192033] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-[#E5A93C] cursor-pointer">Uang Pas</button>
+                        <button type="button" onclick="posQuickCash(50000)" class="font-code rounded-md border border-[#303C58] bg-[#192033] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-[#E5A93C] cursor-pointer">50rb</button>
+                        <button type="button" onclick="posQuickCash(100000)" class="font-code rounded-md border border-[#303C58] bg-[#192033] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-[#E5A93C] cursor-pointer">100rb</button>
+                        <button type="button" onclick="posQuickCash(200000)" class="font-code rounded-md border border-[#303C58] bg-[#192033] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-[#E5A93C] cursor-pointer">200rb</button>
                     </div>
-                    <p class="mt-1.5 flex justify-between text-xs text-slate-700">
-                        <span>Kembalian:</span>
-                        <span id="pos-kembalian" class="font-code font-bold text-emerald-700">Rp 0</span>
+                    <p class="mt-2 flex justify-between text-xs text-slate-400">
+                        <span>Kembalian</span>
+                        <span id="pos-kembalian" class="font-code font-bold text-emerald-400">Rp 0</span>
                     </p>
                 </div>
 
-                <div class="flex items-center justify-between border-t border-slate-200 pt-3">
-                    <span class="text-sm font-bold text-slate-900">Total Tagihan</span>
-                    <span id="cart-grand-total" class="font-code text-xl font-bold text-blue-800">Rp 0</span>
+                <div class="ticket-divider pt-4 flex items-center justify-between">
+                    <span class="text-sm font-bold text-slate-200">Total Tagihan</span>
+                    <span id="cart-grand-total" class="font-code text-2xl font-extrabold text-[#E5A93C]">Rp 0</span>
                 </div>
 
                 <button type="submit"
-                        class="w-full rounded-xl bg-amber-700 px-4 py-3 text-sm font-bold text-white hover:bg-amber-800 transition cursor-pointer">
+                        class="w-full rounded-xl bg-[#E5A93C] px-4 py-3 text-sm font-extrabold text-[#0B0D14] hover:bg-[#F0BC56] transition cursor-pointer">
                     Proses Transaksi &amp; Terbitkan Tiket
                 </button>
             </form>
@@ -175,21 +180,21 @@
     </div>
 
     {{-- Okupansi Studio Live --}}
-    <div class="rounded-2xl border border-slate-200 bg-white p-5">
-        <div class="mb-3 flex items-center justify-between">
-            <h3 class="font-code text-sm font-bold text-slate-900">Okupansi Studio Live</h3>
-            <span class="text-xs text-slate-600">Dihitung real-time dari tabel tiket &amp; jadwal_tayang</span>
+    <div class="rounded-2xl border border-[#262F45] bg-[#131722] p-5">
+        <div class="mb-4 flex items-center justify-between">
+            <h3 class="text-sm font-bold text-white">Okupansi Studio Live</h3>
+            <span class="text-xs text-slate-400">Real-time dari tabel tiket &amp; jadwal_tayang</span>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             @foreach($occupancyRows as $occ)
-                <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                <div class="rounded-xl border border-[#252E44] bg-[#171C2B] p-3.5 text-xs">
                     <div class="flex items-center justify-between gap-2">
-                        <span class="font-bold text-slate-900 truncate">{{ $occ->judul }}</span>
-                        <span class="font-code font-bold text-blue-800">{{ number_format((float) $occ->okupansi_persen, 1) }}%</span>
+                        <span class="font-bold text-white truncate">{{ $occ->judul }}</span>
+                        <span class="font-code font-bold text-[#E5A93C]">{{ number_format((float) $occ->okupansi_persen, 1) }}%</span>
                     </div>
-                    <p class="mt-0.5 text-slate-600">{{ $occ->studio }} · {{ \Carbon\Carbon::parse($occ->jam_tayang)->format('d/m H:i') }} · Sisa {{ $occ->stok_kursi }}</p>
-                    <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-                        <div class="h-full bg-blue-700" style="width: {{ min(100, max(0, (float) $occ->okupansi_persen)) }}%"></div>
+                    <p class="mt-1 text-slate-400">{{ $occ->studio }} · {{ \Carbon\Carbon::parse($occ->jam_tayang)->format('d/m H:i') }} · Sisa {{ $occ->stok_kursi }}</p>
+                    <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#252E44]">
+                        <div class="h-full bg-[#E5A93C]" style="width: {{ min(100, max(0, (float) $occ->okupansi_persen)) }}%"></div>
                     </div>
                 </div>
             @endforeach
@@ -197,71 +202,71 @@
     </div>
 
     {{-- Daftar Transaksi Terakhir --}}
-    <div class="rounded-2xl border border-slate-200 bg-white p-5">
+    <div class="rounded-2xl border border-[#262F45] bg-[#131722] p-5">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h3 class="font-code text-base font-bold text-slate-900">Riwayat Transaksi &amp; Manajemen Pesanan</h3>
+            <h3 class="text-base font-bold text-white">Riwayat Transaksi &amp; Manajemen Pesanan</h3>
             <form method="GET" action="{{ route('admin.dashboard') }}" class="flex flex-wrap items-center gap-2">
                 <input type="hidden" name="context" value="pos">
                 <input type="text" name="order_q" value="{{ $orderSearch }}" placeholder="Cari ID order / pelanggan..."
-                       class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs">
-                <select name="order_status" aria-label="Filter status pesanan" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
+                       class="cine-input px-3 py-1.5 text-xs">
+                <select name="order_status" aria-label="Filter status pesanan" class="cine-input px-2.5 py-1.5 text-xs">
                     <option value="">Semua Status</option>
                     @foreach(['Lunas', 'Pending', 'Dibatalkan'] as $st)
                         <option value="{{ $st }}" {{ $orderStatus === $st ? 'selected' : '' }}>{{ $st }}</option>
                     @endforeach
                 </select>
-                <button type="submit" class="rounded-lg bg-blue-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-900 cursor-pointer">Filter</button>
+                <button type="submit" class="rounded-lg bg-[#E5A93C] px-3 py-1.5 text-xs font-bold text-[#0B0D14] hover:bg-[#F0BC56] cursor-pointer">Filter</button>
             </form>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
-                <thead class="bg-slate-50 text-slate-700 uppercase">
+            <table class="min-w-full divide-y divide-[#232C42] text-left text-xs">
+                <thead class="bg-[#0E121D] text-slate-400 uppercase">
                     <tr>
-                        <th class="px-3 py-2.5 font-semibold">Order</th>
-                        <th class="px-3 py-2.5 font-semibold">Pelanggan</th>
-                        <th class="px-3 py-2.5 font-semibold">Tiket &amp; Kursi</th>
-                        <th class="px-3 py-2.5 font-semibold">F&amp;B</th>
-                        <th class="px-3 py-2.5 font-semibold">Total</th>
-                        <th class="px-3 py-2.5 font-semibold">Status</th>
-                        <th class="px-3 py-2.5 font-semibold">Aksi</th>
+                        <th class="px-3 py-3 font-semibold">Order</th>
+                        <th class="px-3 py-3 font-semibold">Pelanggan</th>
+                        <th class="px-3 py-3 font-semibold">Tiket &amp; Kursi</th>
+                        <th class="px-3 py-3 font-semibold">F&amp;B</th>
+                        <th class="px-3 py-3 font-semibold">Total</th>
+                        <th class="px-3 py-3 font-semibold">Status</th>
+                        <th class="px-3 py-3 font-semibold">Aksi</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100">
+                <tbody class="divide-y divide-[#1E263A]">
                     @forelse($recentOrders as $order)
-                        <tr class="hover:bg-slate-50/70">
-                            <td class="px-3 py-2.5 font-code font-semibold text-slate-900">{{ $order->order_code }}</td>
-                            <td class="px-3 py-2.5">{{ $order->pelanggan?->nama ?? '-' }}</td>
-                            <td class="px-3 py-2.5">
+                        <tr class="hover:bg-[#192032]/70 transition">
+                            <td class="px-3 py-3 font-code font-bold text-white">{{ $order->order_code }}</td>
+                            <td class="px-3 py-3 text-slate-200">{{ $order->pelanggan?->nama ?? '-' }}</td>
+                            <td class="px-3 py-3 text-slate-300">
                                 @if($order->tiket->isNotEmpty())
-                                    <span class="font-medium">{{ $order->tiket->first()->jadwal?->movie?->judul }}</span>
-                                    <span class="font-code text-blue-800">({{ $order->tiket->pluck('kursi')->join(', ') }})</span>
+                                    <span class="font-semibold text-white">{{ $order->tiket->first()->jadwal?->movie?->judul }}</span>
+                                    <span class="font-code text-[#E5A93C]">({{ $order->tiket->pluck('kursi')->join(', ') }})</span>
                                 @else
-                                    <span class="text-slate-600">Hanya F&amp;B</span>
+                                    <span class="text-slate-400">Hanya F&amp;B</span>
                                 @endif
                             </td>
-                            <td class="px-3 py-2.5">
+                            <td class="px-3 py-3 text-slate-300">
                                 {{ $order->detailMakanan->map(fn($d) => ($d->makanan?->nama ?? 'Item') . ' x' . $d->jumlah)->join(', ') ?: '-' }}
                             </td>
-                            <td class="px-3 py-2.5 font-code font-bold text-slate-900">Rp {{ number_format($order->total_bayar, 0, ',', '.') }}</td>
-                            <td class="px-3 py-2.5">
+                            <td class="px-3 py-3 font-code font-bold text-white">Rp {{ number_format($order->total_bayar, 0, ',', '.') }}</td>
+                            <td class="px-3 py-3">
                                 @php
                                     $badge = match($order->status_bayar) {
-                                        'Lunas' => 'bg-emerald-100 text-emerald-900',
-                                        'Pending' => 'bg-amber-100 text-amber-950',
-                                        default => 'bg-red-100 text-red-900',
+                                        'Lunas' => 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+                                        'Pending' => 'bg-[#E5A93C]/15 text-[#F0BC56] border border-[#E5A93C]/30',
+                                        default => 'bg-red-500/15 text-red-300 border border-red-500/30',
                                     };
                                 @endphp
-                                <span class="rounded-full px-2.5 py-0.5 font-semibold {{ $badge }}">{{ $order->status_bayar }}</span>
+                                <span class="rounded-md px-2 py-0.5 font-semibold {{ $badge }}">{{ $order->status_bayar }}</span>
                             </td>
-                            <td class="px-3 py-2.5 flex flex-wrap items-center gap-1.5">
+                            <td class="px-3 py-3 flex flex-wrap items-center gap-1.5">
                                 <a href="{{ route('orders.receipt', $order->id_pesanan) }}"
-                                   class="rounded border border-slate-300 px-2 py-1 font-semibold text-slate-700 hover:bg-slate-100">Struk</a>
+                                   class="rounded-md border border-[#303C58] px-2.5 py-1 font-semibold text-slate-200 hover:border-[#E5A93C] hover:text-[#E5A93C]">Struk</a>
 
                                 @if($order->status_bayar === 'Pending')
                                     <form method="POST" action="{{ route('admin.pos.orders.pay', $order->id_pesanan) }}" class="inline">
                                         @csrf
                                         <input type="hidden" name="metode_bayar" value="{{ $order->metode_bayar }}">
-                                        <button type="submit" class="rounded bg-emerald-700 px-2 py-1 font-semibold text-white hover:bg-emerald-800 cursor-pointer">Lunasi</button>
+                                        <button type="submit" class="rounded-md bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500 cursor-pointer">Lunasi</button>
                                     </form>
                                 @endif
 
@@ -269,13 +274,13 @@
                                     <form method="POST" action="{{ route('admin.pos.orders.cancel', $order->id_pesanan) }}"
                                           onsubmit="return confirm('Batalkan pesanan ini? Kursi & stok F&B akan dipulihkan oleh Trigger AFTER DELETE.')" class="inline">
                                         @csrf
-                                        <button type="submit" class="rounded bg-red-700 px-2 py-1 font-semibold text-white hover:bg-red-800 cursor-pointer">Batal</button>
+                                        <button type="submit" class="rounded-md bg-red-600/90 px-2.5 py-1 font-semibold text-white hover:bg-red-500 cursor-pointer">Batal</button>
                                     </form>
                                 @endif
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="px-3 py-6 text-center text-slate-600">Belum ada transaksi.</td></tr>
+                        <tr><td colspan="7" class="px-3 py-8 text-center text-slate-400">Belum ada transaksi.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -312,10 +317,10 @@
             const cat = btn.dataset.fnbCat;
             document.querySelectorAll('.fnb-cat-btn').forEach(b => {
                 const active = b.dataset.fnbCat === cat;
-                b.classList.toggle('bg-blue-800', active);
-                b.classList.toggle('text-white', active);
-                b.classList.toggle('bg-slate-100', !active);
-                b.classList.toggle('text-slate-700', !active);
+                b.classList.toggle('bg-[#E5A93C]', active);
+                b.classList.toggle('text-[#0B0D14]', active);
+                b.classList.toggle('bg-[#1A2030]', !active);
+                b.classList.toggle('text-slate-300', !active);
             });
             document.querySelectorAll('.pos-fnb-card').forEach(card => {
                 card.classList.toggle('hidden', cat !== 'Semua' && card.dataset.itemCat !== cat);
@@ -380,7 +385,7 @@
         const jadwalId = selectEl.value;
         if (!jadwalId) {
             selectedSeats.clear();
-            gridEl.innerHTML = '<p class="py-6 text-center text-sm text-slate-600">Mode transaksi F&amp;B saja (tanpa tiket kursi).</p>';
+            gridEl.innerHTML = '<p class="py-6 text-center text-sm text-slate-400">Mode transaksi F&amp;B saja (tanpa tiket kursi).</p>';
             renderCart();
             return;
         }
@@ -397,27 +402,30 @@
         });
         selectedSeats = newSelected;
 
-        let html = '<div class="space-y-2 inline-block min-w-full">';
+        let html = '<div class="space-y-2.5 inline-block min-w-full">';
         Object.keys(rows).forEach(rowLabel => {
-            html += `<div class="flex items-center justify-center gap-1.5"><span class="font-code w-6 text-xs font-bold text-slate-600">${rowLabel}</span>`;
-            rows[rowLabel].forEach(seat => {
-                let cls = 'border border-blue-700 bg-white text-blue-900 hover:bg-blue-50 cursor-pointer';
+            html += `<div class="flex items-center justify-center gap-2"><span class="font-code w-5 text-center text-xs font-bold text-slate-500">${rowLabel}</span>`;
+            rows[rowLabel].forEach((seat, idx) => {
+                if (idx === Math.floor(rows[rowLabel].length / 2)) {
+                    html += '<span class="w-4" aria-hidden="true"></span>';
+                }
+                let cls = 'border border-[#3B4B70] bg-[#151C2E] text-slate-200 hover:border-[#E5A93C] hover:text-[#E5A93C] cursor-pointer';
                 let disabled = '';
                 if (seat.status === 'locked_by_me') {
-                    cls = 'bg-amber-700 text-white border-2 border-amber-900 ring-2 ring-amber-300 cursor-pointer';
+                    cls = 'bg-[#E5A93C] text-[#0B0D14] border border-[#F5CB74] ring-2 ring-[#E5A93C]/40 font-bold cursor-pointer';
                 } else if (seat.status === 'locked_by_other') {
-                    cls = 'bg-purple-700 text-white border border-purple-900 cursor-not-allowed opacity-90';
+                    cls = 'bg-violet-600 text-white border border-violet-400 cursor-not-allowed opacity-90';
                     disabled = 'disabled';
                 } else if (seat.status === 'sold') {
-                    cls = 'bg-slate-300 text-slate-700 border border-slate-400 line-through cursor-not-allowed';
+                    cls = 'bg-[#1A2030] text-slate-500 border border-[#252E44] line-through cursor-not-allowed opacity-65';
                     disabled = 'disabled';
                 }
                 html += `<button type="button" ${disabled} data-seat-code="${seat.seat_code}" data-status="${seat.status}"
                             aria-label="Kursi ${seat.seat_code}, status ${seat.status}, harga ${formatRp(seat.price)}"
                             title="${seat.seat_code} - ${formatRp(seat.price)}"
-                            class="seat-btn font-code h-9 min-w-[38px] rounded-md text-[11px] font-semibold transition ${cls}">${seat.seat_code}</button>`;
+                            class="seat-btn cine-seat font-code h-9 min-w-[40px] text-[11px] font-semibold ${cls}">${seat.seat_code}</button>`;
             });
-            html += '</div>';
+            html += `<span class="font-code w-5 text-center text-xs font-bold text-slate-500">${rowLabel}</span></div>`;
         });
         html += '</div>';
         gridEl.innerHTML = html;
