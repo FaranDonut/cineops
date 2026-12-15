@@ -183,17 +183,20 @@ class MilestoneService
     }
 
     /**
-     * Milestone 3: Pengujian waktu eksekusi query sebelum vs sesudah indexing (bounded 10..500).
+     * Milestone 3: Pengujian waktu eksekusi query sebelum vs sesudah indexing
+     * pada tabel & index nyata dengan dataset uji 3.000 baris di dalam transaksi (auto-rollback).
      *
      * @return array<string, mixed>
      */
-    public function runIndexBenchmark(ConnectionInterface $db, ?string $targetKey = null, int $iterations = 150): array
+    public function runIndexBenchmark(ConnectionInterface $db, ?string $targetKey = null, int $iterations = 60): array
     {
-        $iterations = max(10, min(500, $iterations));
+        $iterations = max(10, min(200, $iterations));
+        $datasetRows = 3000;
 
-        $sampleMovie = (string) ($db->table('movie')->value('judul') ?? 'Dune: Part Two');
-        $sampleFnb = (string) ($db->table('makanan_minuman')->value('nama') ?? 'Caramel Popcorn Large');
-        $sampleCust = (string) ($db->table('pelanggan')->value('nama') ?? 'Budi Santoso');
+        $targetMovie = 'BENCH_MOVIE_TARGET_2999';
+        $targetFnb = 'BENCH_FNB_TARGET_2999';
+        $targetCust = 'BENCH_CUST_TARGET_2999';
+        $targetDate = now()->addYears(5)->format('Y-m-d H:i:s');
 
         $cases = [
             'movie_judul' => [
@@ -202,7 +205,7 @@ class MilestoneService
                 'index' => 'idx_movie_judul',
                 'sql_no_idx' => 'SELECT id_movie, judul FROM movie IGNORE INDEX (idx_movie_judul) WHERE judul = ?',
                 'sql_with_idx' => 'SELECT id_movie, judul FROM movie FORCE INDEX (idx_movie_judul) WHERE judul = ?',
-                'bindings' => [$sampleMovie],
+                'bindings' => [$targetMovie],
             ],
             'makanan_nama' => [
                 'label' => 'Pencarian Menu F&B (idx_makanan_nama)',
@@ -210,7 +213,7 @@ class MilestoneService
                 'index' => 'idx_makanan_nama',
                 'sql_no_idx' => 'SELECT id_makanan, nama FROM makanan_minuman IGNORE INDEX (idx_makanan_nama) WHERE nama = ?',
                 'sql_with_idx' => 'SELECT id_makanan, nama FROM makanan_minuman FORCE INDEX (idx_makanan_nama) WHERE nama = ?',
-                'bindings' => [$sampleFnb],
+                'bindings' => [$targetFnb],
             ],
             'pelanggan_nama' => [
                 'label' => 'Pencarian Pelanggan (idx_pelanggan_nama)',
@@ -218,7 +221,7 @@ class MilestoneService
                 'index' => 'idx_pelanggan_nama',
                 'sql_no_idx' => 'SELECT id_pelanggan, nama FROM pelanggan IGNORE INDEX (idx_pelanggan_nama) WHERE nama = ?',
                 'sql_with_idx' => 'SELECT id_pelanggan, nama FROM pelanggan FORCE INDEX (idx_pelanggan_nama) WHERE nama = ?',
-                'bindings' => [$sampleCust],
+                'bindings' => [$targetCust],
             ],
             'pesanan_tanggal' => [
                 'label' => 'Filter Tanggal Pesanan (idx_pesanan_tanggal)',
@@ -226,44 +229,96 @@ class MilestoneService
                 'index' => 'idx_pesanan_tanggal',
                 'sql_no_idx' => 'SELECT id_pesanan, tanggal_pesan FROM pesanan IGNORE INDEX (idx_pesanan_tanggal) WHERE tanggal_pesan >= ?',
                 'sql_with_idx' => 'SELECT id_pesanan, tanggal_pesan FROM pesanan FORCE INDEX (idx_pesanan_tanggal) WHERE tanggal_pesan >= ?',
-                'bindings' => [now()->subDays(7)->toDateTimeString()],
+                'bindings' => [$targetDate],
             ],
         ];
 
         $selected = ($targetKey && isset($cases[$targetKey])) ? [$targetKey => $cases[$targetKey]] : $cases;
         $results = [];
 
-        foreach ($selected as $key => $case) {
-            $explainBefore = $db->select('EXPLAIN ' . $case['sql_no_idx'], $case['bindings']);
-            $explainAfter = $db->select('EXPLAIN ' . $case['sql_with_idx'], $case['bindings']);
+        $db->beginTransaction();
+        try {
+            // Sisipkan dataset uji realistis (3.000 baris) pada tabel asli agar B-Tree index bekerja nyata,
+            // lalu otomatis ROLLBACK di blok finally agar data operasional tetap bersih.
+            $movieBatch = [];
+            $fnbBatch = [];
+            $custBatch = [];
+            $orderBatch = [];
+            $basePelangganId = (int) ($db->table('pelanggan')->value('id_pelanggan') ?? 1);
+            $oldDate = now()->subDays(10)->format('Y-m-d H:i:s');
 
-            $t0 = hrtime(true);
-            for ($i = 0; $i < $iterations; $i++) {
+            for ($i = 1; $i <= $datasetRows; $i++) {
+                $movieBatch[] = [
+                    'judul' => $i === 2999 ? $targetMovie : "Bench Movie Title {$i}",
+                    'genre' => 'Action',
+                ];
+                $fnbBatch[] = [
+                    'nama' => $i === 2999 ? $targetFnb : "Bench FNB Item {$i}",
+                    'kategori' => 'Snack',
+                    'harga' => 25000,
+                    'stok' => 50,
+                ];
+                $custBatch[] = [
+                    'nama' => $i === 2999 ? $targetCust : "Bench Customer {$i}",
+                    'no_hp' => '0899' . str_pad((string) $i, 8, '0', STR_PAD_LEFT),
+                    'email' => "bench.user.{$i}@example.test",
+                ];
+                $orderBatch[] = [
+                    'id_pelanggan' => $basePelangganId,
+                    'tanggal_pesan' => $i === 2999 ? $targetDate : $oldDate,
+                    'metode_bayar' => 'QRIS',
+                    'status_bayar' => 'Lunas',
+                ];
+
+                if (count($movieBatch) === 1000) {
+                    $db->table('movie')->insert($movieBatch);
+                    $db->table('makanan_minuman')->insert($fnbBatch);
+                    $db->table('pelanggan')->insert($custBatch);
+                    $db->table('pesanan')->insert($orderBatch);
+                    $movieBatch = $fnbBatch = $custBatch = $orderBatch = [];
+                }
+            }
+
+            foreach ($selected as $key => $case) {
+                // Warm-up 1x agar cache halaman InnoDB setara
                 $db->select($case['sql_no_idx'], $case['bindings']);
-            }
-            $beforeMs = round((hrtime(true) - $t0) / 1_000_000, 3);
-
-            $t1 = hrtime(true);
-            for ($i = 0; $i < $iterations; $i++) {
                 $db->select($case['sql_with_idx'], $case['bindings']);
-            }
-            $afterMs = round((hrtime(true) - $t1) / 1_000_000, 3);
 
-            $results[$key] = [
-                'key' => $key,
-                'label' => $case['label'],
-                'table' => $case['table'],
-                'index' => $case['index'],
-                'iterations' => $iterations,
-                'before_ms' => $beforeMs,
-                'after_ms' => $afterMs,
-                'speedup_x' => $afterMs > 0 ? round($beforeMs / $afterMs, 2) : 1.0,
-                'explain_before' => $explainBefore[0] ?? null,
-                'explain_after' => $explainAfter[0] ?? null,
-            ];
+                $explainBefore = $db->select('EXPLAIN ' . $case['sql_no_idx'], $case['bindings']);
+                $explainAfter = $db->select('EXPLAIN ' . $case['sql_with_idx'], $case['bindings']);
+
+                $t0 = hrtime(true);
+                for ($i = 0; $i < $iterations; $i++) {
+                    $db->select($case['sql_no_idx'], $case['bindings']);
+                }
+                $beforeMs = round((hrtime(true) - $t0) / 1_000_000, 3);
+
+                $t1 = hrtime(true);
+                for ($i = 0; $i < $iterations; $i++) {
+                    $db->select($case['sql_with_idx'], $case['bindings']);
+                }
+                $afterMs = round((hrtime(true) - $t1) / 1_000_000, 3);
+
+                $results[$key] = [
+                    'key' => $key,
+                    'label' => $case['label'],
+                    'table' => $case['table'],
+                    'index' => $case['index'],
+                    'dataset_rows' => $datasetRows,
+                    'iterations' => $iterations,
+                    'before_ms' => $beforeMs,
+                    'after_ms' => $afterMs,
+                    'speedup_x' => $afterMs > 0 ? round($beforeMs / $afterMs, 2) : 1.0,
+                    'explain_before' => $explainBefore[0] ?? null,
+                    'explain_after' => $explainAfter[0] ?? null,
+                ];
+            }
+        } finally {
+            $db->rollBack();
         }
 
         return [
+            'dataset_rows' => $datasetRows,
             'iterations' => $iterations,
             'results' => $results,
         ];

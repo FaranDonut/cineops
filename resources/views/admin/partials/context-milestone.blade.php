@@ -130,10 +130,10 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h3 class="text-base font-bold text-white">Milestone 3: Pengujian Waktu Eksekusi Sebelum vs Sesudah Indexing</h3>
-                <p class="text-xs text-slate-400">Komparasi <code class="font-code text-slate-300">IGNORE INDEX</code> vs <code class="font-code text-slate-300">FORCE INDEX</code> + rencana <code class="font-code text-slate-300">EXPLAIN</code> (10-500 iterasi)</p>
+                <p class="text-xs text-slate-400">Komparasi <code class="font-code text-slate-300">IGNORE INDEX</code> vs <code class="font-code text-slate-300">FORCE INDEX</code> + rencana <code class="font-code text-slate-300">EXPLAIN</code> pada 3.000 baris uji (auto-rollback, 10-200 iterasi)</p>
             </div>
             <div class="flex items-center gap-2">
-                <input type="number" id="bench-iterations" aria-label="Jumlah iterasi benchmark" value="150" min="10" max="500" class="cine-input font-code w-24 px-3 py-1.5 text-xs">
+                <input type="number" id="bench-iterations" aria-label="Jumlah iterasi benchmark" value="60" min="10" max="200" class="cine-input font-code w-24 px-3 py-1.5 text-xs">
                 <button type="button" id="btn-run-benchmark"
                         class="rounded-lg bg-[#E5A93C] px-4 py-2 text-xs font-bold text-[#0B0D14] hover:bg-[#F0BC56] cursor-pointer">
                     Jalankan Benchmark Indexing
@@ -215,12 +215,12 @@
             body: JSON.stringify({ iterations: Number(iterations) }),
         });
         const data = await res.json();
-        let html = '<div class="grid grid-cols-1 gap-3 md:grid-cols-2">';
+        let html = `<p class="mb-3 text-slate-400">Dataset uji transaksional: <strong class="text-white">${Number(data.dataset_rows || 3000).toLocaleString('id-ID')} baris/tabel</strong> × <strong class="text-white">${data.iterations} iterasi</strong> (otomatis di-rollback setelah selesai)</p><div class="grid grid-cols-1 gap-3 md:grid-cols-2">`;
         Object.values(data.results || {}).forEach(r => {
             html += `<div class="rounded-xl border border-[#262F45] bg-[#151B2B] p-3.5">
                 <p class="font-bold text-white">${r.label}</p>
-                <p class="font-code mt-1.5 text-slate-300">Tanpa Index: <strong>${r.before_ms} ms</strong> (type: ${r.explain_before?.type || '-'})</p>
-                <p class="font-code text-emerald-400">Dengan Index: <strong>${r.after_ms} ms</strong> (type: ${r.explain_after?.type || '-'}) · Speedup <strong>${r.speedup_x}x</strong></p>
+                <p class="font-code mt-1.5 text-slate-300">Tanpa Index: <strong>${r.before_ms} ms</strong> (type: ${r.explain_before?.type || '-'}, rows: ${r.explain_before?.rows || '-'})</p>
+                <p class="font-code text-emerald-400">Dengan Index: <strong>${r.after_ms} ms</strong> (type: ${r.explain_after?.type || '-'}, rows: ${r.explain_after?.rows || '-'}) · Speedup <strong class="text-[#E5A93C]">${r.speedup_x}x lebih cepat</strong></p>
             </div>`;
         });
         html += '</div>';
