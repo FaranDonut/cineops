@@ -186,7 +186,7 @@ if errorlevel 1 (
     echo [ERROR] Gagal menjalankan php artisan migrate.
     goto :FAIL
 )
-"%PHP_BIN%" -r "require 'vendor/autoload.php'; $app=require 'bootstrap/app.php'; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); if (Illuminate\Support\Facades\DB::table('tenants')->count() === 0) { exit(2); }"
+"%PHP_BIN%" -r "require 'vendor/autoload.php'; $app=require 'bootstrap/app.php'; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); if (Illuminate\Support\Facades\DB::table('movie')->count() === 0) { exit(2); }"
 if errorlevel 2 (
     echo [INFO] Database tenant masih kosong. Menjalankan DatabaseSeeder...
     "%PHP_BIN%" artisan db:seed --force --no-ansi
@@ -210,7 +210,7 @@ echo.
 echo ============================================================
 echo   CineOps POS SaaS Bioskop : http://127.0.0.1:%PORT%
 echo   Login Kasir (Admin)      : kasir@cineops.id / password
-echo   Login Pembeli            : pembeli@cineops.id / password
+echo   Login Pembeli            : budi@example.com / 081234567890
 echo   MySQL Kasir (Admin)      : mysql -u kasir_bioskop -pKasirPass123! project_bioskop
 echo   MySQL Pembeli            : mysql -u pembeli_bioskop -pPembeliPass123! project_bioskop
 echo   Scheduler Seat-Lock TTL  : Aktif di latar belakang
