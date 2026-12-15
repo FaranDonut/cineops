@@ -22,18 +22,18 @@ Route::get('/', function () {
 })->name('home');
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:20,1')->name('login.submit');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:pos-auth')->name('login.submit');
 
 Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1')->name('register.submit');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:pos-auth')->name('register.submit');
 
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 // ===== Shared Authenticated API & Receipt (Kasir atau Pembeli) =====
 Route::middleware('role:kasir,pembeli')->group(function () {
     Route::get('/api/showtimes/{jadwal}/seats', [SeatMapController::class, 'show'])->name('api.seats.show');
-    Route::post('/api/showtimes/{jadwal}/seats/{seatCode}/lock', [SeatMapController::class, 'lock'])->middleware('throttle:60,1')->name('api.seats.lock');
-    Route::delete('/api/showtimes/{jadwal}/seats/{seatCode}/lock', [SeatMapController::class, 'release'])->middleware('throttle:60,1')->name('api.seats.release');
+    Route::post('/api/showtimes/{jadwal}/seats/{seatCode}/lock', [SeatMapController::class, 'lock'])->middleware('throttle:pos-api')->name('api.seats.lock');
+    Route::delete('/api/showtimes/{jadwal}/seats/{seatCode}/lock', [SeatMapController::class, 'release'])->middleware('throttle:pos-api')->name('api.seats.release');
 
     Route::get('/orders/{pesanan}/receipt', [PosOrderController::class, 'receipt'])->name('orders.receipt');
 });
@@ -68,9 +68,9 @@ Route::middleware('role:kasir')->prefix('admin')->name('admin.')->group(function
     Route::delete('/crud/pelanggan/{pelanggan}', [ManagerialCrudController::class, 'destroyPelanggan'])->name('crud.pelanggan.destroy');
 
     // Konteks 3: Milestone 1-4 & Pengujian
-    Route::post('/milestone/benchmark', [MilestoneTestController::class, 'runBenchmark'])->middleware('throttle:15,1')->name('milestone.benchmark');
-    Route::post('/milestone/deadlock', [MilestoneTestController::class, 'runDeadlock'])->middleware('throttle:15,1')->name('milestone.deadlock');
-    Route::post('/milestone/event', [MilestoneTestController::class, 'runEvent'])->middleware('throttle:15,1')->name('milestone.event');
+    Route::post('/milestone/benchmark', [MilestoneTestController::class, 'runBenchmark'])->middleware('throttle:pos-milestone')->name('milestone.benchmark');
+    Route::post('/milestone/deadlock', [MilestoneTestController::class, 'runDeadlock'])->middleware('throttle:pos-milestone')->name('milestone.deadlock');
+    Route::post('/milestone/event', [MilestoneTestController::class, 'runEvent'])->middleware('throttle:pos-milestone')->name('milestone.event');
 });
 
 // ===== Peran 2: Pembeli — Portal Pemesanan Mandiri =====
