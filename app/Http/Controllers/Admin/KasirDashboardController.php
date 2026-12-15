@@ -102,6 +102,8 @@ class KasirDashboardController extends Controller
         $schemaAudit = $milestoneService->getSchemaAudit($db);
         $analytics = $milestoneService->getAnalytics($db);
         $grantsAudit = $milestoneService->getTwoRoleGrantsAudit();
+        $rekapHarian = DB::table('rekap_harian_bioskop')->orderByDesc('tanggal_rekap')->limit(7)->get();
+        $arsipPesanan = DB::table('arsip_pesanan')->orderByDesc('diarsipkan_pada')->limit(7)->get();
 
         return view('admin.dashboard', compact(
             'activeContext',
@@ -121,7 +123,9 @@ class KasirDashboardController extends Controller
             'allFnb',
             'schemaAudit',
             'analytics',
-            'grantsAudit'
+            'grantsAudit',
+            'rekapHarian',
+            'arsipPesanan'
         ));
     }
 

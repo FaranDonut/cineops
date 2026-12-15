@@ -25,8 +25,10 @@ class MilestoneTestController extends Controller
         return response()->json($service->simulateDeadlock());
     }
 
-    public function runEvent(MilestoneService $service): JsonResponse
+    public function runEvent(Request $request, MilestoneService $service): JsonResponse
     {
-        return response()->json($service->runPendingCleanupEvent());
+        $action = $request->input('action') === 'arsip' ? 'arsip' : 'rekap';
+
+        return response()->json($service->runEventAction($action));
     }
 }

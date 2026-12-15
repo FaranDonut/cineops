@@ -73,7 +73,9 @@ return new class extends Migration
         DB::unprepared('
             CREATE TRIGGER trg_tiket_after_delete AFTER DELETE ON tiket FOR EACH ROW
             BEGIN
-                UPDATE jadwal_tayang SET stok_kursi = stok_kursi + 1 WHERE id_jadwal = OLD.id_jadwal;
+                IF COALESCE(@bioskop_archiving, 0) = 0 THEN
+                    UPDATE jadwal_tayang SET stok_kursi = stok_kursi + 1 WHERE id_jadwal = OLD.id_jadwal;
+                END IF;
             END
         ');
 
@@ -99,7 +101,9 @@ return new class extends Migration
         DB::unprepared('
             CREATE TRIGGER trg_detail_after_delete AFTER DELETE ON detail_pesanan_makanan FOR EACH ROW
             BEGIN
-                UPDATE makanan_minuman SET stok = stok + OLD.jumlah WHERE id_makanan = OLD.id_makanan;
+                IF COALESCE(@bioskop_archiving, 0) = 0 THEN
+                    UPDATE makanan_minuman SET stok = stok + OLD.jumlah WHERE id_makanan = OLD.id_makanan;
+                END IF;
             END
         ');
 
@@ -194,7 +198,8 @@ return new class extends Migration
             SELECT
                 "Kursi" AS jenis,
                 CONCAT(m.judul, " (", j.studio, ")") AS nama_item,
-                j.stok_kursi AS sisa_stok
+                j.stok_kursi AS sisa_stok,
+                CASE WHEN j.stok_kursi < 5 THEN "KRITIS (<5)" ELSE "MENIPIS" END AS status_stok
             FROM jadwal_tayang j
             JOIN movie m ON m.id_movie = j.id_movie
             WHERE j.stok_kursi <= 20
@@ -202,35 +207,87 @@ return new class extends Migration
             SELECT
                 CONCAT("F&B ", kategori) AS jenis,
                 nama AS nama_item,
-                stok AS sisa_stok
+                stok AS sisa_stok,
+                CASE WHEN stok < 5 THEN "KRITIS (<5)" ELSE "MENIPIS" END AS status_stok
             FROM makanan_minuman
             WHERE stok <= 15
         ');
 
-        // ===== 5. EVENT SCHEDULER =====
+        // ===== 5. EVENT SCHEDULER (Milestone 4: Rekap Harian 23:59 & Arsip > 30 Hari) =====
         try {
             DB::unprepared('SET GLOBAL event_scheduler = ON');
         } catch (\Throwable) {
         }
 
         DB::unprepared('DROP EVENT IF EXISTS evt_batalkan_pesanan_pending');
+        DB::unprepared('DROP EVENT IF EXISTS evt_rekap_harian_2359');
+        DB::unprepared('DROP EVENT IF EXISTS evt_arsip_pesanan_lama');
+
         DB::unprepared("
-            CREATE EVENT evt_batalkan_pesanan_pending
-            ON SCHEDULE EVERY 1 HOUR
+            CREATE EVENT evt_rekap_harian_2359
+            ON SCHEDULE EVERY 1 DAY STARTS '2026-12-15 23:59:00'
+            ON COMPLETION NOT PRESERVE ENABLE
             DO
             BEGIN
-                DELETE t FROM tiket t JOIN pesanan p ON p.id_pesanan = t.id_pesanan
-                WHERE p.status_bayar = 'Pending' AND p.tanggal_pesan < NOW() - INTERVAL 1 DAY;
-                DELETE d FROM detail_pesanan_makanan d JOIN pesanan p ON p.id_pesanan = d.id_pesanan
-                WHERE p.status_bayar = 'Pending' AND p.tanggal_pesan < NOW() - INTERVAL 1 DAY;
-                UPDATE pesanan SET status_bayar = 'Dibatalkan'
-                WHERE status_bayar = 'Pending' AND tanggal_pesan < NOW() - INTERVAL 1 DAY;
+                INSERT INTO rekap_harian_bioskop (
+                    tanggal_rekap, jumlah_pesanan, total_tiket, total_makanan, total_pendapatan, dibuat_pada
+                )
+                SELECT
+                    CURDATE(),
+                    COUNT(*),
+                    COALESCE(SUM(fn_total_tiket(id_pesanan)), 0),
+                    COALESCE(SUM(fn_total_makanan(id_pesanan)), 0),
+                    COALESCE(SUM(fn_total_bayar(id_pesanan)), 0),
+                    NOW()
+                FROM pesanan
+                WHERE DATE(tanggal_pesan) = CURDATE() AND status_bayar <> 'Dibatalkan'
+                ON DUPLICATE KEY UPDATE
+                    jumlah_pesanan = VALUES(jumlah_pesanan),
+                    total_tiket = VALUES(total_tiket),
+                    total_makanan = VALUES(total_makanan),
+                    total_pendapatan = VALUES(total_pendapatan),
+                    dibuat_pada = NOW();
+            END
+        ");
+
+        DB::unprepared("
+            CREATE EVENT evt_arsip_pesanan_lama
+            ON SCHEDULE EVERY 1 DAY STARTS '2026-12-15 23:59:30'
+            ON COMPLETION NOT PRESERVE ENABLE
+            DO
+            BEGIN
+                START TRANSACTION;
+                SET @bioskop_archiving = 1;
+
+                INSERT IGNORE INTO arsip_pesanan (
+                    id_pesanan, id_pelanggan, tanggal_pesan, metode_bayar, status_bayar, total_bayar, diarsipkan_pada
+                )
+                SELECT
+                    id_pesanan, id_pelanggan, tanggal_pesan, metode_bayar, status_bayar, fn_total_bayar(id_pesanan), NOW()
+                FROM pesanan
+                WHERE tanggal_pesan < (NOW() - INTERVAL 30 DAY);
+
+                DELETE d FROM detail_pesanan_makanan d
+                JOIN pesanan p ON p.id_pesanan = d.id_pesanan
+                WHERE p.tanggal_pesan < (NOW() - INTERVAL 30 DAY);
+
+                DELETE t FROM tiket t
+                JOIN pesanan p ON p.id_pesanan = t.id_pesanan
+                WHERE p.tanggal_pesan < (NOW() - INTERVAL 30 DAY);
+
+                DELETE FROM pesanan
+                WHERE tanggal_pesan < (NOW() - INTERVAL 30 DAY);
+
+                SET @bioskop_archiving = NULL;
+                COMMIT;
             END
         ");
     }
 
     public function down(): void
     {
+        DB::unprepared('DROP EVENT IF EXISTS evt_arsip_pesanan_lama');
+        DB::unprepared('DROP EVENT IF EXISTS evt_rekap_harian_2359');
         DB::unprepared('DROP EVENT IF EXISTS evt_batalkan_pesanan_pending');
         DB::unprepared('DROP VIEW IF EXISTS v_stok_kritis');
         DB::unprepared('DROP VIEW IF EXISTS v_laporan_penjualan');

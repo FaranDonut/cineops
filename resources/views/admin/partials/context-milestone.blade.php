@@ -1,9 +1,9 @@
 <div class="space-y-6">
-    {{-- Milestone 1 --}}
+    {{-- Milestone 1: Analisis Fungsional/Nonfungsional & Fondasi Skema 3NF --}}
     <div class="rounded-2xl border border-[#262F45] bg-[#131722] p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-                <h3 class="text-base font-bold text-white">Milestone 1: Fondasi Skema 7 Tabel ERD, FK, SP, Function &amp; Trigger</h3>
+                <h3 class="text-base font-bold text-white">Milestone 1: Analisis Kebutuhan, ERD 3NF (&ge;5 Tabel), FK, SP, Function &amp; Trigger</h3>
                 <p class="text-xs text-slate-400">Audit live dari <code class="font-code text-slate-300">information_schema</code> database <code class="font-code text-[#E5A93C]">{{ $schemaAudit['database'] }}</code></p>
             </div>
             <div class="flex flex-wrap gap-2 text-xs font-code">
@@ -11,6 +11,27 @@
                 <span class="rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 font-semibold text-emerald-300">{{ count($schemaAudit['foreign_keys']) }} FK</span>
                 <span class="rounded-lg bg-[#E5A93C]/15 border border-[#E5A93C]/30 px-2.5 py-1 font-semibold text-[#F0BC56]">{{ count($schemaAudit['routines']) }} SP/Function</span>
                 <span class="rounded-lg bg-violet-500/15 border border-violet-500/30 px-2.5 py-1 font-semibold text-violet-300">{{ count($schemaAudit['triggers']) }} Trigger</span>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div class="rounded-xl border border-[#232C42] bg-[#0E121D] p-4 text-xs space-y-1.5">
+                <p class="font-bold uppercase tracking-wider text-[#E5A93C]">Kebutuhan Fungsional</p>
+                <ul class="list-disc pl-4 space-y-1 text-slate-300">
+                    <li>CRUD penuh data master (<code class="font-code">movie</code>, <code class="font-code">jadwal_tayang</code>, <code class="font-code">makanan_minuman</code>, <code class="font-code">pelanggan</code>).</li>
+                    <li>Pemesanan tiket kursi interaktif + bundling F&amp;B atomik via Stored Procedure &amp; Trigger.</li>
+                    <li>Laporan penjualan harian, okupansi studio, stok kritis, dan ekspor CSV.</li>
+                    <li>RBAC 2 peran: Kasir (Admin) &amp; Pembeli (portal mandiri + e-tiket).</li>
+                </ul>
+            </div>
+            <div class="rounded-xl border border-[#232C42] bg-[#0E121D] p-4 text-xs space-y-1.5">
+                <p class="font-bold uppercase tracking-wider text-emerald-400">Kebutuhan Nonfungsional &amp; 3NF</p>
+                <ul class="list-disc pl-4 space-y-1 text-slate-300">
+                    <li>Integritas anti double-booking via <code class="font-code">UNIQUE(id_jadwal, kursi)</code> + <code class="font-code">lockForUpdate()</code> + TTL lock 5 menit.</li>
+                    <li>Normalisasi 3NF pada 7 tabel inti ERD tanpa ketergantungan transitif.</li>
+                    <li>Keamanan hak akses MySQL (<code class="font-code">GRANT</code>/<code class="font-code">REVOKE</code>), rate limiting, dan security headers.</li>
+                    <li>Performa pencarian terindeks pada kolom judul, nama, dan tanggal pesanan.</li>
+                </ul>
             </div>
         </div>
 
@@ -40,16 +61,16 @@
         </div>
     </div>
 
-    {{-- Milestone 2 --}}
+    {{-- Milestone 2: JOIN, CTE, Subquery & Views --}}
     <div class="rounded-2xl border border-[#262F45] bg-[#131722] p-5 space-y-4">
         <div>
             <h3 class="text-base font-bold text-white">Milestone 2: JOIN Multi-Tabel, CTE, Subquery &amp; Views</h3>
-            <p class="text-xs text-slate-400">Live query dari CTE (<code class="font-code text-slate-300">WITH ... AS</code>), <code class="font-code text-slate-300">v_laporan_penjualan</code>, <code class="font-code text-slate-300">v_stok_kritis</code>, dan <code class="font-code text-slate-300">v_rekap_pesanan_bioskop</code></p>
+            <p class="text-xs text-slate-400">Live query dari CTE (<code class="font-code text-slate-300">WITH ... AS</code>), Subquery (<code class="font-code text-slate-300">HAVING &gt;= AVG</code>), <code class="font-code text-slate-300">v_laporan_penjualan</code>, dan <code class="font-code text-slate-300">v_stok_kritis</code></p>
         </div>
 
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div class="rounded-xl border border-[#232C42] bg-[#0E121D] p-4">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">CTE: Top Film Terlaris</p>
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">CTE: Top Film</p>
                 <div class="space-y-2 text-xs">
                     @foreach($analytics['top_film_cte'] as $f)
                         <div class="flex justify-between border-b border-[#1E263A] pb-1.5">
@@ -61,24 +82,40 @@
             </div>
 
             <div class="rounded-xl border border-[#232C42] bg-[#0E121D] p-4">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">CTE: Top Pelanggan</p>
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">CTE: Top F&amp;B Terlaris</p>
                 <div class="space-y-2 text-xs">
-                    @foreach($analytics['top_pelanggan_cte'] as $p)
+                    @foreach($analytics['top_makanan_cte'] as $m)
                         <div class="flex justify-between border-b border-[#1E263A] pb-1.5">
-                            <span class="text-slate-200">#{{ $p->peringkat }} {{ $p->nama }}</span>
-                            <span class="font-code font-bold text-emerald-400">Rp {{ number_format($p->total_belanja, 0, ',', '.') }}</span>
+                            <span class="text-slate-200 truncate pr-2">#{{ $m->peringkat }} {{ $m->nama }}</span>
+                            <span class="font-code font-bold text-emerald-400 shrink-0">{{ $m->porsi_terjual }}x</span>
                         </div>
                     @endforeach
                 </div>
             </div>
 
             <div class="rounded-xl border border-[#232C42] bg-[#0E121D] p-4">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">View: Stok Kritis</p>
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Subquery: Belanja &ge; Rata-Rata</p>
+                <div class="space-y-2 text-xs">
+                    @forelse($analytics['pelanggan_di_atas_rata'] as $p)
+                        <div class="flex justify-between border-b border-[#1E263A] pb-1.5">
+                            <span class="text-slate-200">{{ $p->nama }}</span>
+                            <span class="font-code font-bold text-emerald-400">Rp {{ number_format($p->total_belanja, 0, ',', '.') }}</span>
+                        </div>
+                    @empty
+                        <p class="text-slate-400">Belum ada data transaksi.</p>
+                    @endforelse
+                </div>
+            </div>
+
+            <div class="rounded-xl border border-[#232C42] bg-[#0E121D] p-4">
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">View: Stok Kritis (<code class="font-code">v_stok_kritis</code>)</p>
                 <div class="space-y-2 text-xs">
                     @forelse($analytics['view_stok_kritis'] as $sk)
-                        <div class="flex justify-between border-b border-[#1E263A] pb-1.5">
-                            <span class="text-slate-200">{{ $sk->nama_item }}</span>
-                            <span class="font-code font-bold text-red-400">{{ $sk->sisa_stok }} ({{ $sk->jenis }})</span>
+                        <div class="flex items-center justify-between gap-2 border-b border-[#1E263A] pb-1.5">
+                            <span class="text-slate-200 truncate">{{ $sk->nama_item }}</span>
+                            <span class="font-code shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold {{ $sk->sisa_stok < 5 ? 'bg-red-500/20 text-red-300' : 'bg-[#E5A93C]/15 text-[#F0BC56]' }}">
+                                {{ $sk->sisa_stok }} · {{ $sk->status_stok }}
+                            </span>
                         </div>
                     @empty
                         <p class="text-slate-400">Semua stok aman.</p>
@@ -108,29 +145,41 @@
         </div>
     </div>
 
-    {{-- Milestone 4 --}}
+    {{-- Milestone 4: Deadlock, Event Scheduler (23:59 & Arsip > 30 Hari) & 2-Role GRANT/REVOKE --}}
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div class="rounded-2xl border border-[#262F45] bg-[#131722] p-5 space-y-4">
             <div>
                 <h3 class="text-base font-bold text-white">Milestone 4: Simulasi Deadlock &amp; Event Scheduler</h3>
-                <p class="text-xs text-slate-400">Uji lock conflict + consistent lock ordering, serta event <code class="font-code text-slate-300">evt_batalkan_pesanan_pending</code></p>
+                <p class="text-xs text-slate-400">Event aktif: <code class="font-code text-slate-300">evt_rekap_harian_2359</code> (23:59) &amp; <code class="font-code text-slate-300">evt_arsip_pesanan_lama</code> (&gt; 30 hari)</p>
             </div>
             <div class="flex flex-wrap gap-2">
                 <button type="button" id="btn-run-deadlock" class="rounded-lg bg-[#E5A93C] px-3.5 py-2 text-xs font-bold text-[#0B0D14] hover:bg-[#F0BC56] cursor-pointer">
                     Simulasi Deadlock &amp; Penyelesaian
                 </button>
-                <button type="button" id="btn-run-event" class="rounded-lg border border-[#303C58] bg-[#1A2030] px-3.5 py-2 text-xs font-semibold text-white hover:border-[#E5A93C] cursor-pointer">
-                    Jalankan Event Pembatalan Pending
+                <button type="button" onclick="runMilestoneEvent('rekap')" class="rounded-lg border border-[#303C58] bg-[#1A2030] px-3.5 py-2 text-xs font-semibold text-white hover:border-[#E5A93C] cursor-pointer">
+                    Jalankan Rekap Harian (23:59)
+                </button>
+                <button type="button" onclick="runMilestoneEvent('arsip')" class="rounded-lg border border-[#303C58] bg-[#1A2030] px-3.5 py-2 text-xs font-semibold text-white hover:border-[#E5A93C] cursor-pointer">
+                    Jalankan Arsip (&gt; 30 Hari)
                 </button>
             </div>
             <div id="m4-output" class="rounded-xl border border-[#232C42] bg-[#0E121D] p-3.5 text-xs text-slate-300">
                 Hasil eksekusi deadlock atau event scheduler akan tampil di sini.
             </div>
+            <div class="rounded-xl border border-[#232C42] bg-[#0E121D] p-3.5 text-xs space-y-1.5">
+                <p class="font-bold text-slate-300">Ringkasan Tabel Event: <code class="font-code text-[#E5A93C]">rekap_harian_bioskop</code> ({{ $rekapHarian->count() }} baris) · <code class="font-code text-emerald-300">arsip_pesanan</code> ({{ $arsipPesanan->count() }} baris)</p>
+                @foreach($rekapHarian->take(3) as $rk)
+                    <div class="flex justify-between font-code text-[11px] text-slate-400">
+                        <span>{{ $rk->tanggal_rekap }} ({{ $rk->jumlah_pesanan }} order)</span>
+                        <span class="text-[#E5A93C]">Rp {{ number_format($rk->total_pendapatan, 0, ',', '.') }}</span>
+                    </div>
+                @endforeach
+            </div>
         </div>
 
         <div class="rounded-2xl border border-[#262F45] bg-[#131722] p-5 space-y-3">
-            <h3 class="text-base font-bold text-white">Milestone 4: Audit Hak Akses MySQL (2 Peran)</h3>
-            <p class="text-xs text-slate-400">Live <code class="font-code text-slate-300">SHOW GRANTS</code> untuk <code class="font-code text-[#E5A93C]">kasir_bioskop</code> &amp; <code class="font-code text-emerald-300">pembeli_bioskop</code></p>
+            <h3 class="text-base font-bold text-white">Milestone 4: Audit Hak Akses MySQL (GRANT &amp; REVOKE 2 Peran)</h3>
+            <p class="text-xs text-slate-400">Live <code class="font-code text-slate-300">SHOW GRANTS</code> untuk <code class="font-code text-[#E5A93C]">kasir_bioskop</code> (Admin) &amp; <code class="font-code text-emerald-300">pembeli_bioskop</code> (REVOKE DELETE)</p>
             @foreach($grantsAudit as $roleKey => $g)
                 <div class="rounded-xl border border-[#232C42] bg-[#0E121D] p-3.5 text-xs space-y-1.5">
                     <div class="flex items-center justify-between">
@@ -190,16 +239,17 @@
                          <p class="mt-1 text-slate-300">${data.detail}</p>`;
     });
 
-    document.getElementById('btn-run-event')?.addEventListener('click', async () => {
+    window.runMilestoneEvent = async function (action) {
         const out = document.getElementById('m4-output');
-        out.textContent = 'Menjalankan event pembatalan pesanan Pending...';
+        out.textContent = 'Menjalankan event ' + action + '...';
         const res = await fetch('{{ route('admin.milestone.event') }}', {
             method: 'POST',
-            headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+            body: JSON.stringify({ action }),
         });
         const data = await res.json();
         out.innerHTML = `<p class="font-bold text-[#E5A93C]">Event Berhasil (${data.duration_ms} ms)</p><p class="mt-1 text-slate-300">${data.message}</p>`;
-    });
+    };
 })();
 </script>
 @endpush

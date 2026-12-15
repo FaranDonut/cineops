@@ -144,6 +144,29 @@ class MilestoneService
             LIMIT 10'
         );
 
+        // Subquery (Milestone 2): Pelanggan dengan total belanja >= rata-rata belanja semua pelanggan
+        $pelangganDiAtasRata = $db->select(
+            'SELECT
+                p.id_pelanggan,
+                p.nama,
+                COUNT(ps.id_pesanan) AS jumlah_pesanan,
+                SUM(fn_total_bayar(ps.id_pesanan)) AS total_belanja
+            FROM pelanggan p
+            JOIN pesanan ps ON ps.id_pelanggan = p.id_pelanggan
+            WHERE ps.status_bayar <> "Dibatalkan"
+            GROUP BY p.id_pelanggan, p.nama
+            HAVING SUM(fn_total_bayar(ps.id_pesanan)) >= COALESCE((
+                SELECT AVG(sub.tb)
+                FROM (
+                    SELECT SUM(fn_total_bayar(id_pesanan)) AS tb
+                    FROM pesanan
+                    WHERE status_bayar <> "Dibatalkan"
+                    GROUP BY id_pelanggan
+                ) sub
+            ), 0)
+            ORDER BY total_belanja DESC'
+        );
+
         $viewLaporanPenjualan = $db->select('SELECT * FROM v_laporan_penjualan ORDER BY tanggal DESC LIMIT 14');
         $viewStokKritis = $db->select('SELECT * FROM v_stok_kritis ORDER BY sisa_stok ASC LIMIT 20');
         $viewRekapPesanan = $db->select('SELECT * FROM v_rekap_pesanan_bioskop ORDER BY id_pesanan DESC LIMIT 15');
@@ -152,6 +175,7 @@ class MilestoneService
             'top_pelanggan_cte' => $topPelangganCte,
             'top_film_cte' => $topFilmCte,
             'top_makanan_cte' => $topMakananCte,
+            'pelanggan_di_atas_rata' => $pelangganDiAtasRata,
             'view_laporan_penjualan' => $viewLaporanPenjualan,
             'view_stok_kritis' => $viewStokKritis,
             'view_rekap_pesanan' => $viewRekapPesanan,
@@ -320,29 +344,58 @@ class MilestoneService
     }
 
     /**
-     * Milestone 4: Jalankan logika Event evt_batalkan_pesanan_pending secara manual.
+     * Milestone 4: Jalankan logika Event Scheduler (Rekap Harian 23:59 & Arsip > 30 Hari) secara manual.
      *
      * @return array<string, mixed>
      */
-    public function runPendingCleanupEvent(): array
+    public function runEventAction(string $action = 'rekap'): array
     {
         $t0 = hrtime(true);
-        $affected = DB::transaction(function () {
-            $expiredIds = DB::table('pesanan')
-                ->where('status_bayar', 'Pending')
-                ->where('tanggal_pesan', '<', now()->subDay())
-                ->pluck('id_pesanan')
-                ->all();
 
-            foreach ($expiredIds as $id) {
-                DB::statement('CALL sp_batalkan_pesanan(?)', [(int) $id]);
-            }
-
-            return count($expiredIds);
-        });
+        if ($action === 'arsip') {
+            DB::transaction(function () {
+                DB::statement('SET @bioskop_archiving = 1');
+                DB::statement('
+                    INSERT IGNORE INTO arsip_pesanan (
+                        id_pesanan, id_pelanggan, tanggal_pesan, metode_bayar, status_bayar, total_bayar, diarsipkan_pada
+                    )
+                    SELECT
+                        id_pesanan, id_pelanggan, tanggal_pesan, metode_bayar, status_bayar, fn_total_bayar(id_pesanan), NOW()
+                    FROM pesanan
+                    WHERE tanggal_pesan < (NOW() - INTERVAL 30 DAY)
+                ');
+                DB::statement('DELETE d FROM detail_pesanan_makanan d JOIN pesanan p ON p.id_pesanan = d.id_pesanan WHERE p.tanggal_pesan < (NOW() - INTERVAL 30 DAY)');
+                DB::statement('DELETE t FROM tiket t JOIN pesanan p ON p.id_pesanan = t.id_pesanan WHERE p.tanggal_pesan < (NOW() - INTERVAL 30 DAY)');
+                DB::statement('DELETE FROM pesanan WHERE tanggal_pesan < (NOW() - INTERVAL 30 DAY)');
+                DB::statement('SET @bioskop_archiving = NULL');
+            });
+            $msg = 'Event evt_arsip_pesanan_lama (> 30 hari) berhasil dieksekusi ke tabel arsip_pesanan.';
+        } else {
+            DB::statement("
+                INSERT INTO rekap_harian_bioskop (
+                    tanggal_rekap, jumlah_pesanan, total_tiket, total_makanan, total_pendapatan, dibuat_pada
+                )
+                SELECT
+                    CURDATE(),
+                    COUNT(*),
+                    COALESCE(SUM(fn_total_tiket(id_pesanan)), 0),
+                    COALESCE(SUM(fn_total_makanan(id_pesanan)), 0),
+                    COALESCE(SUM(fn_total_bayar(id_pesanan)), 0),
+                    NOW()
+                FROM pesanan
+                WHERE DATE(tanggal_pesan) = CURDATE() AND status_bayar <> 'Dibatalkan'
+                ON DUPLICATE KEY UPDATE
+                    jumlah_pesanan = VALUES(jumlah_pesanan),
+                    total_tiket = VALUES(total_tiket),
+                    total_makanan = VALUES(total_makanan),
+                    total_pendapatan = VALUES(total_pendapatan),
+                    dibuat_pada = NOW()
+            ");
+            $msg = 'Event evt_rekap_harian_2359 berhasil mengeksekusi rekap harian ke tabel rekap_harian_bioskop.';
+        }
 
         return [
-            'message' => "Event evt_batalkan_pesanan_pending dijalankan: {$affected} pesanan Pending (> 24 jam) dibatalkan & stok dipulihkan.",
+            'message' => $msg,
             'duration_ms' => round((hrtime(true) - $t0) / 1_000_000, 3),
         ];
     }

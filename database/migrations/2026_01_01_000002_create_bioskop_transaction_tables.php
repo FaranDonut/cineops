@@ -75,10 +75,32 @@ return new class extends Migration
                 ->cascadeOnUpdate()
                 ->restrictOnDelete();
         });
+
+        // Tabel pendukung Event Scheduler Milestone 4 (Rekap Harian 23:59 & Arsip > 30 Hari)
+        Schema::create('rekap_harian_bioskop', function (Blueprint $table) {
+            $table->date('tanggal_rekap')->primary();
+            $table->integer('jumlah_pesanan');
+            $table->integer('total_tiket');
+            $table->integer('total_makanan');
+            $table->integer('total_pendapatan');
+            $table->dateTime('dibuat_pada')->useCurrent();
+        });
+
+        Schema::create('arsip_pesanan', function (Blueprint $table) {
+            $table->integer('id_pesanan')->primary();
+            $table->integer('id_pelanggan');
+            $table->dateTime('tanggal_pesan');
+            $table->string('metode_bayar', 30);
+            $table->string('status_bayar', 30);
+            $table->integer('total_bayar')->default(0);
+            $table->dateTime('diarsipkan_pada')->useCurrent();
+        });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('arsip_pesanan');
+        Schema::dropIfExists('rekap_harian_bioskop');
         Schema::dropIfExists('detail_pesanan_makanan');
         Schema::dropIfExists('tiket');
         Schema::dropIfExists('pesanan');

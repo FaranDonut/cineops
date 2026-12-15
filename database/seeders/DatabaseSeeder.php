@@ -47,7 +47,7 @@ class DatabaseSeeder extends Seeder
         $f1 = MakananMinuman::create(['nama' => 'Caramel Popcorn Large', 'kategori' => 'Makanan', 'harga' => 45000, 'stok' => 40]);
         $f2 = MakananMinuman::create(['nama' => 'Iced Lemon Tea', 'kategori' => 'Minuman', 'harga' => 25000, 'stok' => 60]);
         MakananMinuman::create(['nama' => 'Combo Duo', 'kategori' => 'Combo', 'harga' => 95000, 'stok' => 12]);
-        MakananMinuman::create(['nama' => 'Nachos Cheese', 'kategori' => 'Snack', 'harga' => 38000, 'stok' => 15]);
+        MakananMinuman::create(['nama' => 'Nachos Cheese', 'kategori' => 'Snack', 'harga' => 38000, 'stok' => 4]);
 
         // Seed 1 pesanan sampel melalui Stored Procedure agar trigger menyesuaikan stok
         $spOrder = DB::selectOne('CALL sp_buat_pesanan(?, ?, ?)', [$budi->id_pelanggan, 'QRIS', 'Lunas']);

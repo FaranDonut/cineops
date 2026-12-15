@@ -47,6 +47,10 @@ return new class extends Migration
             DB::unprepared("GRANT EXECUTE ON PROCEDURE `{$db}`.`{$sp}` TO {$qPembeli}@'%', {$qPembeli}@'localhost'");
         }
 
+        // Demonstrasi REVOKE eksplisit (Milestone 4.2): beri lalu cabut hak DELETE pada pesanan dari pembeli
+        DB::unprepared("GRANT DELETE ON `{$db}`.`pesanan` TO {$qPembeli}@'%', {$qPembeli}@'localhost'");
+        DB::unprepared("REVOKE DELETE ON `{$db}`.`pesanan` FROM {$qPembeli}@'%', {$qPembeli}@'localhost'");
+
         DB::unprepared('FLUSH PRIVILEGES');
     }
 
